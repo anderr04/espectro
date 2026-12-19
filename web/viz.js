@@ -61,10 +61,13 @@ function fmtHz(f) { return f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + 
 const freqAt = t => FMIN * Math.pow(fmax / FMIN, t); // t: 0 abajo … 1 arriba
 const tOfFreq = f => Math.log(f / FMIN) / Math.log(fmax / FMIN);
 // Resolución interna: baja sola si el equipo no llega a 60 fps y vuelve a subir
-// cuando va sobrado (ver tune()).
+// cuando va sobrado (ver tune()). Nunca por debajo de un píxel por punto CSS: en
+// un monitor normal no baja nada, y en uno denso se queda como en el normal.
 const QUALITY = [1, 0.8, 0.65, 0.5];
 let quality = 0;
-const dpr = () => Math.min(2, window.devicePixelRatio || 1) * QUALITY[quality];
+const maxDpr = () => Math.min(2, window.devicePixelRatio || 1);
+const scaleAt = q => Math.max(QUALITY[q], Math.min(1, 1 / maxDpr()));
+const dpr = () => maxDpr() * scaleAt(quality);
 
 // ------------------------------------------------------------------ FFT
 // Señal real de N muestras = FFT compleja de N/2 (pares en re, impares en im)
@@ -230,7 +233,7 @@ function makePanel(id, kind) {
     if (changed) {
       main.width = w; main.height = h;
       // rótulos y rejilla casi nunca se repintan: siempre a resolución completa
-      const k = 1 / QUALITY[quality];
+      const k = 1 / scaleAt(quality);
       over.width = Math.round(w * k); over.height = Math.round(h * k); p.octx.setTransform(k, 0, 0, k, 0, 0);
       glow.width = Math.max(2, w >> 2); glow.height = Math.max(2, h >> 2);
     }
@@ -766,11 +769,11 @@ function tune(gap, now) {
   calm = 0;
   if (fast && !everyOther) everyOther = true;
   else if (stemInfo && stemInfo.integrated && !toldSlow) { toldSlow = true; send({ slow: true }); }
-  else if (quality < QUALITY.length - 1) setQuality(quality + 1);
+  else if (quality < QUALITY.length - 1 && scaleAt(quality + 1) < scaleAt(quality)) setQuality(quality + 1);
 }
 function setQuality(q) {
   quality = q;
-  $('#fps').title = `Resolución interna: ${Math.round(QUALITY[q] * 100)} %`;
+  $('#fps').title = `Resolución interna: ${Math.round(scaleAt(q) * 100)} %`;
   for (const p of panels) { p.fit(); p.resize && p.resize(); }
 }
 function firstQuality() {
