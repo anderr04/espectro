@@ -60,7 +60,8 @@ function noteOf(f) {
 function fmtHz(f) { return f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2) + ' kHz' : Math.round(f) + ' Hz'; }
 const freqAt = t => FMIN * Math.pow(fmax / FMIN, t); // t: 0 abajo … 1 arriba
 const tOfFreq = f => Math.log(f / FMIN) / Math.log(fmax / FMIN);
-// Resolución interna: baja sola si el equipo no llega a 60 fps (ver tune()).
+// Resolución interna: baja sola si el equipo no llega a 60 fps y vuelve a subir
+// cuando va sobrado (ver tune()).
 const QUALITY = [1, 0.8, 0.65, 0.5];
 let quality = 0;
 const dpr = () => Math.min(2, window.devicePixelRatio || 1) * QUALITY[quality];
@@ -227,7 +228,10 @@ function makePanel(id, kind) {
     const changed = w !== p.w || h !== p.h;
     p.w = w; p.h = h;
     if (changed) {
-      main.width = w; main.height = h; over.width = w; over.height = h;
+      main.width = w; main.height = h;
+      // rótulos y rejilla casi nunca se repintan: siempre a resolución completa
+      const k = 1 / QUALITY[quality];
+      over.width = Math.round(w * k); over.height = Math.round(h * k); p.octx.setTransform(k, 0, 0, k, 0, 0);
       glow.width = Math.max(2, w >> 2); glow.height = Math.max(2, h >> 2);
     }
     return changed;
@@ -731,6 +735,10 @@ $('#stm-status').addEventListener('click', cycleAI);
 // la resolución interna; si la IA va en la gráfica integrada, se lo dice al
 // motor para que pase al procesador; y en pantallas de 90/120 Hz que no
 // sostiene, pinta uno de cada dos cuadros: 60 estables antes que 85 a tirones.
+// La bajada no es para siempre: tras un rato fluido prueba a subir un escalón, y
+// si al subir vuelven los tirones, baja enseguida y espera el doble.
+const WAIT = 8, WAIT_MAX = 120;                   // en tandas de 2 s
+let best = 0, good = 0, wait = WAIT, probing = 0;
 let gaps = [], calm = 0, everyOther = false, tick = 0, toldSlow = false;
 function tune(gap, now) {
   if (document.hidden || gap > 500 || now < 4000) { gaps = []; return; }
@@ -742,8 +750,19 @@ function tune(gap, now) {
   gaps = [];
   const fast = refresh < 13;                      // pantalla de más de 75 Hz
   const bad = mean > 18.5 || (late > 0.06 && mean > refresh * 1.06);
-  calm = bad ? calm - 1 : Math.min(0, calm + 1);
-  if (calm > -2) return;                          // dos veces seguidas, no un tirón suelto
+  if (!bad) {
+    calm = 0; good++;
+    if (probing) probing--;
+    if (quality === best && good >= 60) wait = WAIT;  // dos minutos a tope: borrón y cuenta nueva
+    if (quality > best && good >= wait) { good = 0; probing = 5; setQuality(quality - 1); }
+    return;
+  }
+  good = 0;
+  if (probing) {
+    probing = calm = 0; wait = Math.min(WAIT_MAX, wait * 2); setQuality(quality + 1);
+    return;
+  }
+  if (--calm > -2) return;                        // dos veces seguidas, no un tirón suelto
   calm = 0;
   if (fast && !everyOther) everyOther = true;
   else if (stemInfo && stemInfo.integrated && !toldSlow) { toldSlow = true; send({ slow: true }); }
@@ -751,13 +770,14 @@ function tune(gap, now) {
 }
 function setQuality(q) {
   quality = q;
+  $('#fps').title = `Resolución interna: ${Math.round(QUALITY[q] * 100)} %`;
   for (const p of panels) { p.fit(); p.resize && p.resize(); }
 }
 function firstQuality() {
   const gl = sg.gl, x = gl.getExtension('WEBGL_debug_renderer_info');
   const name = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   const px = innerWidth * innerHeight * dpr() ** 2;
-  if (/intel|radeon\(tm\) graphics|swiftshader|basic render/i.test(name) && px > 2.6e6) quality = 1;
+  if (/intel|radeon\(tm\) graphics|swiftshader|basic render/i.test(name) && px > 2.6e6) quality = best = 1;
 }
 
 // ------------------------------------------------------------------ bucle
