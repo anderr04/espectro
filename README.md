@@ -1,0 +1,78 @@
+# Espectro
+
+Visualizador en tiempo real de la música que suena en tu PC, para Windows. Captura la salida de audio (Spotify, YouTube, lo que sea) y la pinta a 60 fps. Además, una IA separa en vivo **voz, batería, bajo y el resto**.
+
+![Espectro en marcha](docs/captura.png)
+
+## Instalar
+
+Descarga `Espectro-Setup-x.y.z.exe` de [Releases](../../releases/latest) y ábrelo. No pide administrador y no necesita Python ni nada más.
+
+El instalador no está firmado, así que Windows puede avisar con «Windows protegió su PC». Para seguir: *Más información → Ejecutar de todas formas*.
+
+Requisitos: Windows 10 (1903) u 11 de 64 bits. No hace falta gráfica dedicada.
+
+## Qué se ve
+
+- **Espectrograma** con scroll continuo.
+- **Espectro** con estela, media y picos.
+- **Forma de onda** coloreada por graves, medios y agudos.
+- **Pistas separadas por IA**: cada una en su carril. La IA necesita oír un poco de lo que viene, así que va con un retraso fijo; a la derecha de la línea se ve la silueta gris de la mezcla.
+- **Estéreo**, correlación, nivel y sonoridad (LUFS).
+
+## Controles
+
+| Tecla | Acción |
+|---|---|
+| `F` | Pantalla completa |
+| `Espacio` | Pausa |
+| `+` / `-` | Más o menos segundos en pantalla |
+| `B` | Brillo |
+| `I` | IA: automática → procesador → apagada (también con clic en su texto) |
+| Doble clic | Ampliar un panel |
+
+## Cómo se adapta a cada equipo
+
+El primer arranque prueba los motores de IA disponibles y recuerda el mejor:
+
+| Equipo | Motor |
+|---|---|
+| Gráfica dedicada (NVIDIA, AMD, Intel Arc) | DirectML |
+| Gráfica integrada Intel | OpenVINO o DirectML, si compensa frente al procesador |
+| Cualquier otro | Procesador |
+
+Antes de usar una gráfica compara su resultado con el del procesador. Si un driver falla, descarta ese motor y sigue con otro. Si el dibujo no llega a 60 fps, baja la resolución interna, y con la ventana minimizada la IA se para.
+
+Retraso de las pistas medido en un Ryzen 5 3600: unos 0,3 s con una RTX 3060 Ti y 1,5 s solo con el procesador. En gráficas integradas aún no está medido.
+
+## Privacidad
+
+Todo se procesa en tu PC: no graba ni envía nada a internet. La ventana habla con el motor por `127.0.0.1` y se rechazan las conexiones de otras webs.
+
+Los ajustes y el registro están en `%LOCALAPPDATA%\Espectro`; se borran al desinstalar.
+
+## Desde el código
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python app.py --no-stems
+```
+
+Para la IA hace falta el modelo en `models/` (160 MB, no está en el repositorio). Se genera en un entorno con `torch`, `torchaudio`, `demucs` y `onnx`:
+
+```powershell
+python tools/export_model.py models
+```
+
+Para crear el instalador, con [Inno Setup 6](https://jrsoftware.org/isinfo.php) y `pyinstaller`: `tools\build.ps1`. Si la ruta de la carpeta es muy larga, Windows puede no cargar las librerías: usa una corta.
+
+Opciones útiles: `--demo` (música de prueba), `--file x.wav`, `--no-stems`, `--selftest informe.json`.
+
+## Licencia
+
+[MIT](LICENSE). Usa HTDemucs, de Meta, y otros componentes: [THIRD_PARTY.md](THIRD_PARTY.md).
+
+---
+
+**English:** real-time visualizer for whatever is playing on your Windows PC, with live AI separation into vocals, drums, bass and other. Works on any GPU or CPU. Grab the installer from [Releases](../../releases/latest).

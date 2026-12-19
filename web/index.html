@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Espectro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #05050f;
+    --panel: #08081a;
+    --line: #1a1a3a;
+    --text: #8b8fc4;
+    --text-hi: #d9dcff;
+    --accent: #ff4fd0;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 11px/1.2 "Segoe UI", system-ui, sans-serif; overflow: hidden;
+    user-select: none;
+  }
+  body.idle { cursor: none; }
+
+  #bar {
+    height: 26px; display: flex; align-items: center; gap: 14px;
+    padding: 0 10px; border-bottom: 1px solid var(--line);
+    background: linear-gradient(#0b0b20, #07071a);
+    transition: margin-top .25s ease;
+  }
+  body.fs.idle #bar { margin-top: -26px; }
+  #logo { color: var(--text-hi); font-weight: 600; letter-spacing: .18em; font-size: 10px; }
+  #logo b { color: var(--accent); }
+  #dot { width: 7px; height: 7px; border-radius: 50%; background: #444; box-shadow: 0 0 6px #444; }
+  #dot.on { background: #4dffa6; box-shadow: 0 0 8px #4dffa6; }
+  .sep { width: 1px; height: 12px; background: var(--line); }
+  #loud { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-hi); }
+  #loud span { color: var(--text); margin: 0 3px 0 10px; }
+  #bar > div { white-space: nowrap; }
+  @media (max-width: 1320px) { #help { display: none; } }
+  #help { color: #565a8c; }
+  kbd { font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+
+  #grid {
+    position: absolute; top: 26px; left: 0; right: 0; bottom: 0;
+    display: grid; gap: 5px; padding: 5px;
+    grid-template-columns: 63fr 37fr; grid-template-rows: 54fr 23fr 23fr;
+    grid-template-areas: "sg sp" "wf st" "stm st";
+    transition: top .25s ease;
+  }
+  body.fs.idle #grid { top: 0; }
+  #p-sg { grid-area: sg; } #p-sp { grid-area: sp; } #p-wf { grid-area: wf; }
+  #p-st { grid-area: st; } #p-stm { grid-area: stm; }
+  #grid.solo { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "x"; }
+  #grid.solo .panel:not(.max) { display: none; }
+  #grid.solo .panel.max { grid-area: x; }
+  .panel canvas.over { pointer-events: none; }
+  body.paused #dot { background: #ffd84a; box-shadow: 0 0 8px #ffd84a; }
+
+  .lanes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+  .lanes > div {
+    position: absolute; left: 6px; height: 25%; display: flex; align-items: center; gap: 6px;
+    font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--c);
+    text-shadow: 0 0 8px rgba(0,0,0,.9);
+  }
+  .lanes > div > span {
+    display: flex; align-items: center; gap: 6px; padding: 2px 7px 2px 5px; border-radius: 3px;
+    background: rgba(6,6,18,.78); border: 1px solid rgba(255,255,255,.05);
+  }
+  .lanes i { width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .lanes b {
+    width: 38px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.08); position: relative; overflow: hidden;
+  }
+  .lanes b::after {
+    content: ""; position: absolute; inset: 0; width: var(--w, 0%); background: var(--c);
+    box-shadow: 0 0 6px var(--c); transition: width .12s linear;
+  }
+  #stm-status { color: #8b8fc4; font-size: 10px; cursor: pointer; }
+  #stm-status:hover { color: var(--text-hi); }
+
+  .panel {
+    position: relative; overflow: hidden; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 3px; min-width: 0; min-height: 0;
+  }
+  .panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .panel canvas.glow {
+    filter: blur(9px) saturate(1.35); mix-blend-mode: screen; opacity: .7;
+    pointer-events: none; image-rendering: auto;
+  }
+  body.noglow canvas.glow { display: none; }
+  .label {
+    position: absolute; top: 5px; left: 8px; z-index: 2; pointer-events: none;
+    font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #6d71a8;
+    background: rgba(5,5,16,.55); padding: 2px 6px; border-radius: 2px;
+  }
+  .readout {
+    position: absolute; top: 5px; right: 8px; z-index: 2; pointer-events: none;
+    font-size: 11px; color: var(--text-hi); font-variant-numeric: tabular-nums;
+    background: rgba(5,5,16,.6); padding: 2px 6px; border-radius: 2px;
+  }
+  .readout:empty { display: none; }
+
+  #wait {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    z-index: 10; pointer-events: none; color: var(--text-hi); font-size: 14px; letter-spacing: .1em;
+    background: rgba(5,5,15,.55); transition: opacity .4s;
+  }
+  #wait.hide { opacity: 0; }
+</style>
+</head>
+<body>
+  <div id="bar">
+    <div id="dot"></div>
+    <div id="logo">ESPEC<b>TRO</b></div>
+    <div class="sep"></div>
+    <div id="device">—</div>
+    <div id="rate"></div>
+    <div id="fps"></div>
+    <div class="sep"></div>
+    <div id="stm-status">IA: …</div>
+    <div id="loud">
+      <span>M</span><b id="lm">−∞</b>
+      <span>S</span><b id="ls">−∞</b>
+      <span>LUFS</span>
+    </div>
+    <div class="sep"></div>
+    <div id="help">
+      <kbd>F</kbd> pantalla completa · <kbd>Espacio</kbd> pausa · <kbd>B</kbd> brillo · <kbd>I</kbd> IA ·
+      <kbd>+</kbd><kbd>−</kbd> velocidad · doble clic = ampliar
+    </div>
+  </div>
+
+  <div id="grid">
+    <div class="panel" id="p-sg"><div class="label">Espectrograma · <span id="secs">8</span> s</div><div class="readout"></div></div>
+    <div class="panel" id="p-sp"><div class="label">Espectro</div><div class="readout"></div></div>
+    <div class="panel" id="p-wf"><div class="label">Forma de onda · multibanda</div></div>
+    <div class="panel" id="p-st"><div class="label">Estéreo · nivel</div><div class="readout" id="corr"></div></div>
+    <div class="panel" id="p-stm"></div>
+  </div>
+
+  <div id="wait">esperando audio…</div>
+
+  <script src="viz.js"></script>
+</body>
+</html>

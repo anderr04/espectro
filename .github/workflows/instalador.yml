@@ -1,0 +1,61 @@
+# Compila el instalador en un Windows limpio (sin gráfica), lo instala, pasa la
+# autocomprobación y, si es una etiqueta v*, publica la descarga.
+name: Instalador
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        id: model
+        with:
+          path: models
+          key: modelo-${{ hashFiles('tools/export_model.py') }}
+      - name: Convertir el modelo
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          python -m venv $env:RUNNER_TEMP\exportar
+          $py = "$env:RUNNER_TEMP\exportar\Scripts\python.exe"
+          & $py -m pip install -q torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cpu
+          & $py -m pip install -q demucs==4.1.0 onnx
+          & $py tools\export_model.py models
+      - name: Compilar
+        run: |
+          choco install innosetup -y --no-progress | Select-Object -Last 3
+          python -m pip install -q -r requirements.txt pyinstaller
+          .\tools\build.ps1
+      - name: Instalar y comprobar
+        timeout-minutes: 8
+        run: |
+          $setup = (Get-ChildItem dist\Espectro-Setup-*.exe).FullName
+          Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Espectro\Espectro.exe"
+          $p = Start-Process $exe "--demo --selftest informe.json" -Wait -PassThru
+          if (Test-Path informe.json) { Get-Content informe.json -Encoding utf8 }
+          Get-Content "$env:LOCALAPPDATA\Espectro\*.log" -Encoding utf8
+          if ($p.ExitCode) { throw "La autocomprobación ha fallado" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: dist/Espectro-Setup-*.exe
+          compression-level: 0
+      - name: Publicar
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:GITHUB_REF_NAME 2>$null
+          if ($LASTEXITCODE) { gh release create $env:GITHUB_REF_NAME --title "Espectro $env:GITHUB_REF_NAME" --generate-notes }
+          gh release upload $env:GITHUB_REF_NAME (Get-ChildItem dist\Espectro-Setup-*.exe).FullName --clobber
