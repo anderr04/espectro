@@ -34,7 +34,7 @@ import numpy as np
 
 import hardware
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 APP_ID = "anderr04.Espectro"          # el mismo que pone el instalador en los accesos
 WEB = hardware.resource("web")
 ICON = hardware.resource("espectro.ico")
@@ -70,7 +70,8 @@ def setup_log():
     if sys.stdout is None or sys.stderr is None:
         try:
             os.makedirs(hardware.DATA, exist_ok=True)
-            name = "ia.log" if mp.parent_process() else "espectro.log"
+            child = any("multiprocessing-fork" in a for a in sys.argv)
+            name = "ia.log" if child else "espectro.log"
             f = open(os.path.join(hardware.DATA, name), "w", encoding="utf-8", buffering=1)
         except OSError:
             f = open(os.devnull, "w")
