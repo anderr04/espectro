@@ -6,6 +6,7 @@ HTDemucs en un proceso aparte (stems.py).
 
 Uso (igual con Espectro.exe):
     python app.py              # la app normal
+    python app.py tema.mp3     # la abre y reproduce ese archivo (o carpeta)
     python app.py --demo       # música sintética de prueba
     python app.py --file x.wav # reproduce un .wav en bucle (pruebas)
     python app.py --browser    # en una ventana de Chrome/Edge en vez de nativa
@@ -22,6 +23,7 @@ import json
 import multiprocessing as mp
 import os
 import queue
+import secrets
 import shutil
 import subprocess
 import sys
@@ -33,14 +35,18 @@ import webbrowser
 import numpy as np
 
 import hardware
+import player
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 APP_ID = "anderr04.Espectro"          # el mismo que pone el instalador en los accesos
 WEB = hardware.resource("web")
 ICON = hardware.resource("espectro.ico")
 HTTP_PORT = 8765                      # si está ocupado se usa otro libre
 NET = {"http": 0, "ws": 0}
 HUB = []
+LIB = player.Library()
+TOKEN = secrets.token_urlsafe(24)     # solo quien lea nuestra carpeta puede mandarnos abrir algo
+WINDOW = []
 CHILDREN = []                         # procesos a cerrar al salir
 
 
@@ -66,13 +72,15 @@ def log(*a):
 
 
 def setup_log():
-    """El .exe no tiene consola: todo va a un registro (solo la última sesión)."""
+    """El .exe no tiene consola: todo va a un registro."""
     if sys.stdout is None or sys.stderr is None:
         try:
             os.makedirs(hardware.DATA, exist_ok=True)
             child = any("multiprocessing-fork" in a for a in sys.argv)
             name = "ia.log" if child else "espectro.log"
-            f = open(os.path.join(hardware.DATA, name), "w", encoding="utf-8", buffering=1)
+            path = os.path.join(hardware.DATA, name)
+            big = os.path.exists(path) and os.path.getsize(path) > 200_000
+            f = open(path, "w" if big else "a", encoding="utf-8", buffering=1)
         except OSError:
             f = open(os.devnull, "w")
         sys.stdout = sys.stdout or f
@@ -87,7 +95,6 @@ def boost_process():
         k.SetPriorityClass(k.GetCurrentProcess(), 0x80)       # HIGH_PRIORITY_CLASS
         ctypes.windll.winmm.timeBeginPeriod(1)
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
-        boost_process.mutex = k.CreateMutexW(None, False, "EspectroVisualizador")  # para el instalador
     except Exception:
         pass
 
@@ -145,7 +152,18 @@ class Hub:
             self.hidden[ws] = bool(msg["hidden"])
         if msg.get("slow"):
             self.ring.ctl[4] = 1
+        if "volume" in msg:
+            hardware.save_config(volume=min(1.0, max(0.0, float(msg["volume"]))))
+        if "title" in msg and WINDOW:
+            WINDOW[0].set_title(str(msg["title"])[:200] or "Espectro")
+        if msg.get("pick") and WINDOW:
+            threading.Thread(target=pick_files, daemon=True).start()
         self.refresh()
+
+    def playlist(self):
+        """Manda la lista a las ventanas; solo una (la última) empieza a sonar."""
+        for q in list(self.queues.values())[::-1]:
+            q.put_nowait(json.dumps(LIB.message(take=True)))
 
     def refresh(self):
         # minimizada: la IA descansa
@@ -382,19 +400,77 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def local(self):
+        # otro nombre que apunte a 127.0.0.1 (DNS rebinding) no vale
+        return self.headers.get("Host") == f"127.0.0.1:{NET['http']}"
+
+    def reply(self, body, kind="application/json"):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path == "/espectro":                   # para reconocer otra instancia
-            body = json.dumps(NET).encode()
-            self.send_response(200)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-        else:
-            super().do_GET()
+        what, _, key = self.path.lstrip("/").partition("/")
+        if what not in ("media", "tags", "cover"):
+            return super().do_GET()
+        path = LIB.path(key) if self.local() else None
+        if path is None:
+            return self.send_error(404)
+        if what == "media":
+            return player.send_file(self, path)
+        if what == "tags":
+            return self.reply(json.dumps(player.tags(path)).encode())
+        art = player.cover(path)
+        return self.reply(art[1], art[0]) if art else self.send_error(404)
+
+    def do_POST(self):
+        """Otra copia de Espectro nos pasa archivos (doble clic en el Explorador)."""
+        n = int(self.headers.get("Content-Length") or 0)
+        if (self.path != "/open" or not self.local() or not 0 < n < 1 << 20
+                or not secrets.compare_digest(self.headers.get("X-Espectro", ""), TOKEN)):
+            return self.send_error(403)
+        paths = json.loads(self.rfile.read(n))
+        open_files(paths)
+        return self.reply(json.dumps({"window": focus()}).encode())
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         super().end_headers()
+
+
+def open_files(paths):
+    if paths and LIB.open([str(p) for p in paths]) and HUB:
+        HUB[0].loop.call_soon_threadsafe(HUB[0].playlist)
+
+
+def pick_files():
+    import webview
+    exts = ";".join("*" + e for e in player.TYPES)
+    try:
+        got = WINDOW[0].create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                           file_types=(f"Audio ({exts})",))
+        open_files(got or [])
+    except Exception as e:  # noqa: BLE001
+        log("abrir:", e)
+
+
+def focus():
+    """Trae la ventana delante. False si no hay ventana propia."""
+    if not WINDOW:
+        return False
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = ctypes.c_void_p(WINDOW[0].native.Handle.ToInt64())
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)                          # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+    except Exception as e:  # noqa: BLE001
+        log("foco:", e)
+    return True
 
 
 def start_http():
@@ -422,7 +498,11 @@ async def engine(args, ready, stop):
 
     async def handler(ws):
         q = asyncio.Queue()
-        q.put_nowait(json.dumps({"type": "info", "pos": hub.count, **hub.info}))
+        q.put_nowait(json.dumps({"type": "info", "pos": hub.count, **hub.info,
+                                 "volume": hardware.load_config().get("volume", 0.8),
+                                 "native": bool(WINDOW)}))
+        if LIB.items:
+            q.put_nowait(json.dumps(LIB.message(take=True)))
         hub.queues[ws] = q
         hub.ever_connected = True
         hub.refresh()
@@ -504,12 +584,24 @@ def native_window():
         "--ignore-gpu-blocklist",
         "--enable-gpu-rasterization",
         "--enable-zero-copy",
+        "--autoplay-policy=no-user-gesture-required",
         os.environ.get("ESPECTRO_ARGS", ""),       # p. ej. depuración
     ])
     import webview
 
     win = webview.create_window("Espectro", url(), width=1500, height=900,
                                 min_size=(900, 560), background_color="#05050f")
+    WINDOW[:] = [win]
+
+    def dropped(e):
+        files = (e.get("dataTransfer") or {}).get("files") or []
+        open_files([f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")])
+
+    def accept_drops():
+        from webview.dom import DOMEventHandler
+        win.dom.document.events.drop += DOMEventHandler(dropped, True, True)
+
+    win.events.loaded += accept_drops
 
     def set_icon():
         try:
@@ -524,6 +616,38 @@ def native_window():
 
     win.events.shown += set_icon
     webview.start(gui="edgechromium", debug=False)
+
+
+def check_player(origin):
+    """Abre un WAV como lo haría el Explorador y lo pide como lo haría la ventana."""
+    import tempfile
+    import urllib.error
+    import urllib.request
+    net = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with tempfile.TemporaryDirectory() as d:
+        f = os.path.join(d, "Prueba ñ 2.wav")
+        with wave.open(f, "wb") as w:
+            w.setparams((1, 2, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(range(256)) * 20)
+        shutil.copy(f, os.path.join(d, "Prueba ñ 10.wav"))
+
+        def post(token):
+            return net.open(urllib.request.Request(origin + "/open", json.dumps([f]).encode(),
+                                                   {"X-Espectro": token}), timeout=5).read()
+        try:
+            post("falso")
+            return "acepta órdenes ajenas"
+        except urllib.error.HTTPError:
+            pass
+        post(TOKEN)
+        items = LIB.message(False)["items"]
+        if [n for _, n in items] != ["Prueba ñ 2", "Prueba ñ 10"]:
+            return f"lista incorrecta: {items}"
+        r = net.open(urllib.request.Request(f"{origin}/media/{items[0][0]}", headers={"Range": "bytes=100-199"}), timeout=5)
+        with open(f, "rb") as fh:
+            good = r.status == 206 and r.read() == fh.read()[100:200]
+        title = json.loads(net.open(f"{origin}/tags/{items[0][0]}", timeout=5).read())["title"]
+        return "ok" if good and title == "Prueba ñ 2" else f"envío incorrecto: {r.status} {title}"
 
 
 def selftest(report):
@@ -544,6 +668,7 @@ def selftest(report):
         res["openvino"] = list(core.available_devices)
     except Exception as e:  # noqa: BLE001
         res["openvino"] = "error: " + str(e)[:300]
+    res["reproductor"] = check_player(origin)
     levels, worst, t0, ready = [], 0.0, time.monotonic(), None
     with connect(f"ws://127.0.0.1:{NET['ws']}", origin=origin, max_size=None) as ws:
         pos = rate = head = None
@@ -573,7 +698,7 @@ def selftest(report):
         v = np.concatenate(levels)
         res["niveles"] = dict(zip(("voz", "bateria", "bajo", "otros"), np.round(v.mean(0), 4).tolist()))
         res["ok"] = bool(v.mean(0).max() > 0.005 and res["audio"] > 100
-                         and res["origen_ajeno"] == "rechazado")
+                         and res["origen_ajeno"] == "rechazado" and res["reproductor"] == "ok")
     res["retraso_peor_s"] = round(worst, 2)
     res["arranque_ia_s"] = round(ready - t0, 1) if ready else None
     with open(report, "w", encoding="utf-8") as f:
@@ -583,16 +708,49 @@ def selftest(report):
     os._exit(0 if res["ok"] else 1)
 
 
-def other_instance():
-    """Puertos de una ventana de Espectro ya abierta, o None."""
+INSTANCE = os.path.join(hardware.DATA, "instancia.json")
+
+
+def first_instance():
+    """True si somos la única copia; si no, deja constancia para la siguiente."""
+    import ctypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = ctypes.c_void_p
+    h = k.CreateMutexW(None, False, "EspectroVisualizador")     # también lo mira el instalador
+    if ctypes.get_last_error() != 183:                          # ERROR_ALREADY_EXISTS
+        first_instance.handle = h
+        return True
+    k.CloseHandle(ctypes.c_void_p(h))
+    return False
+
+
+def announce():
+    try:
+        os.makedirs(hardware.DATA, exist_ok=True)
+        with open(INSTANCE, "w", encoding="utf-8") as f:
+            json.dump({**NET, "token": TOKEN, "pid": os.getpid()}, f)
+    except OSError as e:
+        log("instancia:", e)
+
+
+def hand_over(paths):
+    """Pasa los archivos a la copia que ya está abierta y la trae delante."""
+    import ctypes
     import urllib.request
     try:
+        with open(INSTANCE, encoding="utf-8") as f:
+            o = json.load(f)
+        ctypes.windll.user32.AllowSetForegroundWindow(int(o["pid"]))
         op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with op.open(f"http://127.0.0.1:{HTTP_PORT}/espectro", timeout=1) as r:
-            net = json.loads(r.read(200))
-            return net if net.get("http") == HTTP_PORT and net.get("ws") else None
+        req = urllib.request.Request(f"http://127.0.0.1:{o['http']}/open", json.dumps(paths).encode(),
+                                     {"X-Espectro": o["token"]})
+        with op.open(req, timeout=5) as r:
+            if not json.loads(r.read())["window"]:
+                NET.update(http=o["http"], ws=o["ws"])
+                open_browser_window()
+        return True
     except Exception:  # noqa: BLE001
-        return None
+        return False
 
 
 def show():
@@ -602,12 +760,14 @@ def show():
         return True
     except Exception as e:  # noqa: BLE001
         log("sin ventana nativa:", e)
+        WINDOW.clear()
         open_browser_window()
         return False
 
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("archivos", nargs="*")
     ap.add_argument("--file")
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--selftest")
@@ -618,15 +778,18 @@ def main():
 
     boost_process()
 
-    # ¿Ya está abierta? Entonces solo abrimos otra ventana.
-    net = None if args.selftest or args.headless else other_instance()
-    if net:
-        NET.update(net)
-        if args.browser:
-            open_browser_window()
-        else:
-            show()
-        return
+    paths = [os.path.abspath(p) for p in args.archivos]
+    if not (args.selftest or args.headless):
+        # ¿Ya está abierta (o abriéndose)? Le pasamos los archivos y listo.
+        until = time.monotonic() + 30
+        while not first_instance():
+            if hand_over(paths):
+                return
+            if time.monotonic() > until:
+                log("hay otra copia que no responde")
+                return
+            time.sleep(0.2)
+    LIB.open(paths) if paths else None
 
     ready, stop = threading.Event(), threading.Event()
     t = threading.Thread(target=lambda: asyncio.run(engine(args, ready, stop)), daemon=True)
@@ -634,6 +797,8 @@ def main():
     if not ready.wait(30):
         log("el motor no arranca")
         shutdown()
+    if not (args.selftest or args.headless):
+        announce()
 
     if args.selftest:
         selftest(args.selftest)

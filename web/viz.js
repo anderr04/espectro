@@ -652,7 +652,7 @@ function calibrateDelay() {
   } else stemMiss = Math.max(0, stemMiss - 0.02);
 }
 function onStems(msg) {
-  const { k0, v } = msg, n = v.length / 4, px = stm.px;
+  const { k0 } = msg, g = player.gain(), v = msg.v.map(x => x * g), n = v.length / 4, px = stm.px;
   if (!stemInfo || stemInfo.state !== 'ready') return;   // restos del motor anterior
   if (stemHead >= 0 && k0 > stemHead + 1) {              // hueco (IA en pausa): vaciarlo
     px.fill(0);
@@ -684,6 +684,7 @@ function connect() {
       const m = JSON.parse(e.data);
       if (m.type === 'info') {
         $('#device').textContent = m.device;
+        if (m.volume !== undefined) { player.setVolume(m.volume, false); player.native(m.native); }
         if (m.rate) $('#rate').textContent = (m.rate / 1000).toFixed(1) + ' kHz';
         if (m.pos !== undefined && (!synced || m.rate !== rate)) {
           rate = m.rate; initDSP();
@@ -702,11 +703,12 @@ function connect() {
         }
         updateStemStatus();
       } else if (m.type === 'stems') onStems(m);
+      else if (m.type === 'playlist') player.onPlaylist(m);
       return;
     }
     if (!synced) return;
-    const f = new Float32Array(e.data);
-    for (let i = 0; i < f.length; i += 2) { const k = W & MASK; ringL[k] = f[i]; ringR[k] = f[i + 1]; W++; }
+    const f = new Float32Array(e.data), g = player.gain();
+    for (let i = 0; i < f.length; i += 2) { const k = W & MASK; ringL[k] = f[i] * g; ringR[k] = f[i + 1] * g; W++; }
     lastArrival = performance.now(); lastArrivalW = W;
   };
 }
@@ -827,6 +829,8 @@ document.querySelectorAll('.panel').forEach(el => el.addEventListener('dblclick'
   g.classList.toggle('solo', on); if (on) el.classList.add('max');
 }));
 addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (player.key(e)) { e.preventDefault(); return; }
   if (e.key === 'f' || e.key === 'F') {
     document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
   } else if (e.key === ' ') {
@@ -847,8 +851,10 @@ document.addEventListener('fullscreenchange', () => document.body.classList.togg
 let idleT = 0;
 addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 2500); });
 
-firstQuality();
-initDSP();
-for (const p of panels) { p.fit(); p.resize && p.resize(); }
-connect();
-requestAnimationFrame(frame);
+function start() {       // cuando ya está cargado también player.js
+  firstQuality();
+  initDSP();
+  for (const p of panels) { p.fit(); p.resize && p.resize(); }
+  connect();
+  requestAnimationFrame(frame);
+}

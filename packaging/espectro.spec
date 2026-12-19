@@ -6,7 +6,7 @@ ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 datas = [(os.path.join(ROOT, "web"), "web"), (os.path.join(ROOT, "espectro.ico"), "."),
          (os.path.join(ROOT, "models"), "models"),
          (os.path.join(ROOT, "LICENSE"), "."), (os.path.join(ROOT, "THIRD_PARTY.md"), ".")]
-binaries, hidden = [], ["websockets.asyncio.server", "websockets.sync.client", "demix", "stems", "hardware"]
+binaries, hidden = [], ["websockets.asyncio.server", "websockets.sync.client", "demix", "stems", "hardware", "player", "tinytag"]
 for pkg in ("onnxruntime", "openvino", "pyaudiowpatch", "webview"):
     d, b, h = collect_all(pkg)
     datas += d

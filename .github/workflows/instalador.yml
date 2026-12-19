@@ -45,6 +45,9 @@ jobs:
           $p = Start-Process $exe "--demo --selftest informe.json" -Wait -PassThru
           if (Test-Path informe.json) { Get-Content informe.json -Encoding utf8 }
           Get-Content "$env:LOCALAPPDATA\Espectro\*.log" -Encoding utf8
+          $cmd = (Get-ItemProperty "HKCU:\Software\Classes\Espectro.Audio\shell\open\command")."(default)"
+          if ($cmd -ne "`"$exe`" `"%1`"") { throw "Mal registrado: $cmd" }
+          if ((Get-ItemProperty "HKCU:\Software\RegisteredApplications").Espectro -eq $null) { throw "Falta en Aplicaciones predeterminadas" }
           if ($p.ExitCode) { throw "La autocomprobación ha fallado" }
       - uses: actions/upload-artifact@v4
         with:

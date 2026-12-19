@@ -36,7 +36,7 @@
   #loud { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-hi); }
   #loud span { color: var(--text); margin: 0 3px 0 10px; }
   #bar > div { white-space: nowrap; }
-  @media (max-width: 1320px) { #help { display: none; } }
+  @media (max-width: 1480px) { #help { display: none; } }
   #help { color: #565a8c; }
   kbd { font: inherit; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
 
@@ -45,7 +45,7 @@
     display: grid; gap: 5px; padding: 5px;
     grid-template-columns: 63fr 37fr; grid-template-rows: 54fr 23fr 23fr;
     grid-template-areas: "sg sp" "wf st" "stm st";
-    transition: top .25s ease;
+    transition: top .25s ease, bottom .25s ease;
   }
   body.fs.idle #grid { top: 0; }
   #p-sg { grid-area: sg; } #p-sp { grid-area: sp; } #p-wf { grid-area: wf; }
@@ -76,6 +76,65 @@
   }
   #stm-status { color: #8b8fc4; font-size: 10px; cursor: pointer; }
   #stm-status:hover { color: var(--text-hi); }
+
+  #open {
+    font: inherit; color: var(--text-hi); background: rgba(255,79,208,.12); cursor: pointer;
+    border: 1px solid rgba(255,79,208,.35); border-radius: 3px; padding: 2px 9px;
+  }
+  #open:hover { background: rgba(255,79,208,.28); }
+
+  #player {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 58px; z-index: 5; display: flex; align-items: center;
+    gap: 14px; padding: 0 12px; border-top: 1px solid var(--line); background: linear-gradient(#0b0b20, #07071a);
+    transform: translateY(100%); visibility: hidden; transition: transform .25s ease, visibility .25s;
+  }
+  body.playing #player { transform: none; visibility: visible; }
+  body.playing #grid { bottom: 58px; }
+  body.fs.idle #player { transform: translateY(100%); }
+  body.fs.idle #grid { bottom: 0; }
+  #p-info { display: flex; align-items: center; gap: 10px; width: 26%; min-width: 180px; cursor: pointer; }
+  #p-cover {
+    flex: none; width: 42px; height: 42px; border-radius: 3px; background: #14143a center/cover;
+    box-shadow: 0 0 14px rgba(255,79,208,.18);
+  }
+  #p-info > div:last-child { min-width: 0; }
+  #p-title, #p-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #p-title { color: var(--text-hi); font-size: 13px; font-weight: 600; line-height: 1.4; }
+  #player button {
+    font: inherit; border: 0; background: none; color: var(--text); cursor: pointer; padding: 6px; display: flex; border-radius: 4px;
+  }
+  #player button:hover { color: var(--text-hi); background: rgba(255,255,255,.05); }
+  #player button.on { color: var(--accent); }
+  #player svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+  #p-play { color: var(--text-hi) !important; background: rgba(255,79,208,.16) !important; border-radius: 50% !important; padding: 8px !important; }
+  #p-play:hover { background: rgba(255,79,208,.34) !important; }
+  #p-play .pa, #player.on #p-play .pl { display: none; }
+  #player.on #p-play .pa { display: block; }
+  .btns { display: flex; align-items: center; gap: 4px; }
+  #p-time, #p-dur, #p-count { font-variant-numeric: tabular-nums; min-width: 34px; text-align: center; white-space: nowrap; }
+  #player input {
+    appearance: none; height: 14px; background: none; margin: 0; cursor: pointer; outline: none;
+  }
+  #seek { flex: 1; min-width: 60px; } #vol { width: 84px; }
+  #player input::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 2px; background: linear-gradient(90deg, #8a3cff, var(--accent)) 0/var(--p, 0%) 100% no-repeat, #1c1c40;
+  }
+  #player input::-webkit-slider-thumb {
+    appearance: none; width: 11px; height: 11px; margin-top: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px var(--accent);
+  }
+  #list {
+    position: absolute; left: 8px; bottom: 64px; width: min(420px, 60vw); max-height: 60vh; overflow-y: auto; z-index: 6;
+    background: rgba(8,8,26,.96); border: 1px solid var(--line); border-radius: 5px; padding: 4px; box-shadow: 0 8px 40px #000;
+    scrollbar-color: #33336b transparent; scrollbar-width: thin;
+  }
+  #list div { padding: 6px 9px; border-radius: 3px; cursor: pointer; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #list div:hover { background: rgba(255,255,255,.06); }
+  #list div.on { color: var(--accent); background: rgba(255,79,208,.1); }
+  #drop {
+    position: absolute; inset: 8px; z-index: 20; display: none; align-items: center; justify-content: center; pointer-events: none;
+    border: 2px dashed var(--accent); border-radius: 8px; background: rgba(5,5,15,.78); color: var(--text-hi); font-size: 18px;
+  }
+  body.drop #drop { display: flex; }
 
   .panel {
     position: relative; overflow: hidden; background: var(--panel);
@@ -117,6 +176,7 @@
     <div id="fps"></div>
     <div class="sep"></div>
     <div id="stm-status">IA: …</div>
+    <button id="open" hidden>Abrir música…</button>
     <div id="loud">
       <span>M</span><b id="lm">−∞</b>
       <span>S</span><b id="ls">−∞</b>
@@ -124,7 +184,7 @@
     </div>
     <div class="sep"></div>
     <div id="help">
-      <kbd>F</kbd> pantalla completa · <kbd>Espacio</kbd> pausa · <kbd>B</kbd> brillo · <kbd>I</kbd> IA ·
+      <kbd>F</kbd> pantalla completa · <kbd>Espacio</kbd> pausa · <kbd>O</kbd> abrir · <kbd>B</kbd> brillo · <kbd>I</kbd> IA ·
       <kbd>+</kbd><kbd>−</kbd> velocidad · doble clic = ampliar
     </div>
   </div>
@@ -139,6 +199,29 @@
 
   <div id="wait">esperando audio…</div>
 
+  <div id="list" hidden></div>
+  <div id="player">
+    <div id="p-info" title="Ver la lista"><div id="p-cover"></div><div><div id="p-title"></div><div id="p-artist"></div></div></div>
+    <div class="btns">
+      <button id="p-prev" title="Anterior (P)"><svg viewBox="0 0 24 24"><path d="M6 5h2.5v14H6zM20 5v14L9.5 12z"/></svg></button>
+      <button id="p-play" title="Reproducir / pausa (Espacio)"><svg class="pl" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg><svg class="pa" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+      <button id="p-next" title="Siguiente (N)"><svg viewBox="0 0 24 24"><path d="M15.5 5H18v14h-2.5zM4 5l10.5 7L4 19z"/></svg></button>
+    </div>
+    <span id="p-time">0:00</span>
+    <input id="seek" type="range" min="0" max="1000" step="any" value="0" aria-label="Posición">
+    <span id="p-dur">0:00</span>
+    <input id="vol" type="range" min="0" max="1" step="0.01" value="0.8" title="Volumen (↑ ↓)" aria-label="Volumen">
+    <div class="btns">
+      <button id="p-shuf" title="Aleatorio (S)"><svg viewBox="0 0 24 24"><path d="M17 3l4 4-4 4V8h-2.2L7 18H3v-2h3l7.8-10H17zM3 6h4l2.3 3-1.3 1.6L6 8H3zm8.700 8.200L13 12.600 14.800 16H17v-3l4 4-4 4v-3h-3.200z"/></svg></button>
+      <button id="p-list" title="Lista (L)"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zM3 11h18v2H3zM3 17h12v2H3z"/></svg></button>
+      <span id="p-count"></span>
+      <button id="p-close" title="Cerrar el reproductor"><svg viewBox="0 0 24 24"><path d="M6.400 5L12 10.600 17.600 5 19 6.400 13.400 12 19 17.600 17.600 19 12 13.400 6.400 19 5 17.600 10.600 12 5 6.400z"/></svg></button>
+    </div>
+  </div>
+  <div id="drop">Suelta la música aquí</div>
+
   <script src="viz.js"></script>
+  <script src="player.js"></script>
+  <script>start();</script>
 </body>
 </html>

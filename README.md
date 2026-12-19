@@ -1,8 +1,12 @@
 # Espectro
 
-Visualizador en tiempo real de la música que suena en tu PC, para Windows. Captura la salida de audio (Spotify, YouTube, lo que sea) y la pinta a 60 fps. Además, una IA separa en vivo **voz, batería, bajo y el resto**.
+Visualizador en tiempo real de la música que suena en tu PC y reproductor de MP3, para Windows. Captura la salida de audio (Spotify, YouTube, lo que sea) y la pinta a 60 fps. Además, una IA separa en vivo **voz, batería, bajo y el resto**.
 
 ![Espectro en marcha](docs/captura.png)
+
+También abre tus archivos:
+
+![Reproduciendo un archivo](docs/reproductor.png)
 
 ## Instalar
 
@@ -20,12 +24,21 @@ Requisitos: Windows 10 (1903) u 11 de 64 bits. No hace falta gráfica dedicada.
 - **Pistas separadas por IA**: cada una en su carril. La IA necesita oír un poco de lo que viene, así que va con un retraso fijo; a la derecha de la línea se ve la silueta gris de la mezcla.
 - **Estéreo**, correlación, nivel y sonoridad (LUFS).
 
+## Reproductor
+
+Abre MP3, FLAC, WAV, M4A, AAC, OGG y Opus con doble clic, con el botón *Abrir música* o arrastrándolos a la ventana. Al abrir un archivo, la lista es su carpeta; si abres varios, solo esos. Funcionan las teclas multimedia. WMA no es compatible.
+
+Para que la música se abra siempre con Espectro, deja marcada la última casilla del instalador y elígelo en los Ajustes de Windows, o haz clic derecho en un MP3 → *Abrir con → Elegir otra aplicación → Espectro → Siempre*. Windows no permite que un programa lo haga por su cuenta.
+
 ## Controles
 
 | Tecla | Acción |
 |---|---|
 | `F` | Pantalla completa |
-| `Espacio` | Pausa |
+| `O` | Abrir música |
+| `Espacio` | Pausa la música o, si no hay archivo abierto, la imagen |
+| `←` `→` / `↑` `↓` | Saltar 5 s / volumen |
+| `P` `N` / `S` / `L` | Anterior, siguiente / aleatorio / lista |
 | `+` / `-` | Más o menos segundos en pantalla |
 | `B` | Brillo |
 | `I` | IA: automática → procesador → apagada (también con clic en su texto) |
@@ -75,4 +88,4 @@ Opciones útiles: `--demo` (música de prueba), `--file x.wav`, `--no-stems`, `-
 
 ---
 
-**English:** real-time visualizer for whatever is playing on your Windows PC, with live AI separation into vocals, drums, bass and other. Works on any GPU or CPU. Grab the installer from [Releases](../../releases/latest).
+**English:** real-time visualizer for whatever is playing on your Windows PC, plus a music file player, with live AI separation into vocals, drums, bass and other. Works on any GPU or CPU. Grab the installer from [Releases](../../releases/latest).

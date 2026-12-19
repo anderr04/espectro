@@ -11,6 +11,7 @@ El instalador incluye estos componentes, cada uno con su licencia:
 | [PyAudioWPatch](https://github.com/s0d3s/PyAudioWPatch) / PortAudio | MIT |
 | [pywebview](https://github.com/r0x0r/pywebview) | BSD 3-Clause |
 | [pythonnet](https://github.com/pythonnet/pythonnet) | MIT |
+| [tinytag](https://github.com/tinytag/tinytag) | MIT |
 | [websockets](https://github.com/python-websockets/websockets) | BSD 3-Clause |
 | [NumPy](https://github.com/numpy/numpy), [psutil](https://github.com/giampaolo/psutil) | BSD 3-Clause |
 | [Python](https://www.python.org) | PSF |

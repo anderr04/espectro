@@ -5,3 +5,4 @@ pywebview
 onnxruntime-directml>=1.24
 openvino>=2025.0
 psutil
+tinytag
