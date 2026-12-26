@@ -132,6 +132,7 @@ def main():
     ap.add_argument("--navegador", action="store_true")
     ap.add_argument("--sin-ventana", action="store_true", help="solo escribe la dirección")
     args = ap.parse_args()
+    sys.stdout.reconfigure(errors="replace")         # títulos que la consola no sepa escribir
     songs = [os.path.abspath(p) for p in args.canciones]
     for p in songs:
         if not (os.path.isfile(p) and app.player.is_audio(p)):
