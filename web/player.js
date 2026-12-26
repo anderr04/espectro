@@ -1,11 +1,13 @@
 'use strict';
 /* Reproductor de archivos. Suena por <audio>, así que el visualizador lo
-   recibe igual que cualquier otra música del PC. Comparte $ y send con viz.js */
+   recibe igual que cualquier otra música del PC. Comparte $ y send con viz.js.
+   Avisa de cada cambio de canción con el evento "track" (karaoke.js). */
 
 const player = (() => {
-  const au = new Audio();
+  const normal = new Audio();                // directo a la salida, siempre
+  let au = normal;                           // el que suena: karaoke.js pone el suyo mientras mezcla
   const el = $('#player'), list = $('#list'), seek = $('#seek'), vol = $('#vol');
-  let items = [], cur = null, order = [], shuffle = false, fails = 0, dragging = false, meta = 0;
+  let items = [], cur = null, order = [], shuffle = false, fails = 0, dragging = false, meta = 0, level = 1;
   const fmt = s => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––';
   const active = () => cur !== null;
   const at = () => items.findIndex(i => i[0] === cur);
@@ -19,7 +21,9 @@ const player = (() => {
       if (cur) { order.splice(order.indexOf(cur), 1); order.unshift(cur); }
     }
   }
+  const track = id => document.dispatchEvent(new CustomEvent('track', { detail: id }));
   async function load(id, play = true) {
+    track(id);
     cur = id; layout();
     const name = (items.find(i => i[0] === id) || [0, ''])[1], my = ++meta;
     au.src = '/media/' + id; seek.value = 0; fill(seek);
@@ -50,6 +54,7 @@ const player = (() => {
   }
   function toggle() { au.paused ? au.play().catch(() => {}) : au.pause(); }
   function close() {
+    track(null);
     au.pause(); au.removeAttribute('src'); au.load(); cur = null; meta++;
     list.hidden = true; layout(); send({ title: '' });
     if (navigator.mediaSession) { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = 'none'; }
@@ -70,24 +75,30 @@ const player = (() => {
   }
   function setVolume(v, save = true) {
     v = Math.max(0, Math.min(1, v)); vol.value = v; fill(vol);
-    au.volume = v * v;                       // más natural al oído
+    normal.volume = au.volume = level = v * v;   // más natural al oído
     if (save) send({ volume: v });
   }
   const skip = s => { if (active() && isFinite(au.duration)) au.currentTime = Math.max(0, Math.min(au.duration - 0.1, au.currentTime + s)); };
 
-  au.addEventListener('ended', () => go(1));
-  au.addEventListener('playing', () => { fails = 0; });
-  for (const ev of ['play', 'pause']) au.addEventListener(ev, () => {
+  function playState() {
     el.classList.toggle('on', !au.paused);
     if (navigator.mediaSession) navigator.mediaSession.playbackState = au.paused ? 'paused' : 'playing';
-  });
-  au.addEventListener('timeupdate', () => {
-    if (!dragging && au.duration) { seek.value = au.currentTime / au.duration * 1000; fill(seek); }
-    $('#p-time').textContent = fmt(dragging ? seek.value / 1000 * au.duration : au.currentTime);
-    $('#p-dur').textContent = fmt(au.duration);
-  });
-  au.addEventListener('error', () => {
-    if (!active() || !au.getAttribute('src')) return;
+  }
+  function watch(a) {                        // solo cuenta lo que diga el que suena
+    const on = (ev, f) => a.addEventListener(ev, () => { if (a === au) f(); });
+    on('ended', () => go(1));
+    on('playing', () => { fails = 0; });
+    for (const ev of ['play', 'pause']) on(ev, playState);
+    on('timeupdate', () => {
+      if (!dragging && au.duration) { seek.value = au.currentTime / au.duration * 1000; fill(seek); }
+      $('#p-time').textContent = fmt(dragging ? seek.value / 1000 * au.duration : au.currentTime);
+      $('#p-dur').textContent = fmt(au.duration);
+    });
+  }
+  watch(normal);
+  const use = a => { au = a || normal; playState(); };
+  normal.addEventListener('error', () => {
+    if (!active() || au !== normal || !au.getAttribute('src')) return;
     $('#p-artist').textContent = 'No se puede reproducir este archivo';
     el.classList.remove('on');
     const my = meta;                         // lo salta, pero sin dar vueltas sin fin
@@ -128,6 +139,7 @@ const player = (() => {
   }
   // El audio llega ya con el volumen aplicado: el dibujo lo compensa para que
   // se vea igual de vivo con la música baja.
-  const gain = () => active() && !au.paused && au.volume > 0 ? Math.min(12, 1 / au.volume) : 1;
-  return { onPlaylist, key, gain, setVolume, au, native: v => { $('#open').hidden = !v; } };
+  const gain = () => active() && !au.paused && level > 0 ? Math.min(12, 1 / level) : 1;
+  return { onPlaylist, key, gain, setVolume, normal, watch, use, current: () => cur, get au() { return au; },
+    native: v => { $('#open').hidden = !v; } };
 })();

@@ -35,9 +35,10 @@ import webbrowser
 import numpy as np
 
 import hardware
+import karaoke
 import player
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 APP_ID = "anderr04.Espectro"          # el mismo que pone el instalador en los accesos
 WEB = hardware.resource("web")
 ICON = hardware.resource("espectro.ico")
@@ -51,6 +52,7 @@ CHILDREN = []                         # procesos a cerrar al salir
 
 
 def shutdown():
+    KARAOKE.close()
     for p in CHILDREN:
         try:
             p.terminate()
@@ -112,6 +114,7 @@ class Hub:
         self.last_data = time.monotonic()
         self.ever_connected = False
         self.last_client_seen = time.monotonic()
+        self.rest = False                     # el karaoke pide que la IA en vivo descanse
         ring.ctl[1] = 48000
 
     @property
@@ -150,7 +153,7 @@ class Hub:
             hardware.save_config(mode=msg["mode"])
         if "hidden" in msg:
             self.hidden[ws] = bool(msg["hidden"])
-        if msg.get("slow"):
+        if msg.get("slow") and not KARAOKE.busy:     # si va lento por el karaoke, no cuenta
             self.ring.ctl[4] = 1
         if "volume" in msg:
             hardware.save_config(volume=min(1.0, max(0.0, float(msg["volume"]))))
@@ -166,12 +169,38 @@ class Hub:
             q.put_nowait(json.dumps(LIB.message(take=True)))
 
     def refresh(self):
-        # minimizada: la IA descansa
-        self.ring.ctl[2] = int(bool(self.queues) and all(self.hidden.get(w) for w in self.queues))
+        # minimizada o preparando un karaoke: la IA descansa
+        self.ring.ctl[2] = int(self.rest or (bool(self.queues) and all(self.hidden.get(w) for w in self.queues)))
+
+    def set_rest(self, on):
+        self.rest = on
+        self.refresh()
+
+    def recalibrate(self):
+        """El retraso de las pistas solo crece: si el karaoke lo ha subido, que
+        las ventanas lo vuelvan a medir como al arrancar."""
+        if self.info["stems"].get("state") == "ready":
+            for st in ({"state": "recalibrando…"}, self.info["stems"]):
+                self.send_json({"type": "info", "stems": st, "device": self.info["device"]})
 
     def set_stems(self, st):
         self.info["stems"] = st
         self.send_json({"type": "info", "stems": st, "device": self.info["device"]})
+
+
+def on_hub(method, *a):
+    """Llama a un método del Hub desde otro hilo."""
+    if HUB:
+        try:
+            HUB[0].loop.call_soon_threadsafe(getattr(HUB[0], method), *a)
+        except RuntimeError:                  # cerrando
+            pass
+
+
+KARAOKE = karaoke.Karaoke(
+    LIB, live=lambda: HUB[0].info["stems"] if HUB else {},
+    rest=lambda on: on_hub("set_rest", on), after=lambda: on_hub("recalibrate"),
+    relaunch=lambda: [p.terminate() for p in CHILDREN])
 
 
 # ---------------------------------------------------------------- captura
@@ -413,6 +442,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         what, _, key = self.path.lstrip("/").partition("/")
+        if what == "karaoke":
+            return KARAOKE.http(self, f"http://127.0.0.1:{NET['http']}")
         if what not in ("media", "tags", "cover"):
             return super().do_GET()
         path = LIB.path(key) if self.local() else None
@@ -427,6 +458,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         """Otra copia de Espectro nos pasa archivos (doble clic en el Explorador)."""
+        if self.path.startswith("/karaoke/"):
+            return KARAOKE.http(self, f"http://127.0.0.1:{NET['http']}")
         n = int(self.headers.get("Content-Length") or 0)
         if (self.path != "/open" or not self.local() or not 0 < n < 1 << 20
                 or not secrets.compare_digest(self.headers.get("X-Espectro", ""), TOKEN)):
@@ -694,11 +727,14 @@ def selftest(report):
                 head = m["k0"] + len(m["v"]) // 4
                 res["stems"] += 1
                 levels.append(np.array(m["v"]).reshape(-1, 4))
+    # al final: a la vez falsearía la medida de la IA en vivo
+    res["karaoke"] = karaoke.check(demo_audio(karaoke.SR)[0][:12 * karaoke.SR].T)
     if levels:
         v = np.concatenate(levels)
         res["niveles"] = dict(zip(("voz", "bateria", "bajo", "otros"), np.round(v.mean(0), 4).tolist()))
         res["ok"] = bool(v.mean(0).max() > 0.005 and res["audio"] > 100
-                         and res["origen_ajeno"] == "rechazado" and res["reproductor"] == "ok")
+                         and res["origen_ajeno"] == "rechazado" and res["reproductor"] == "ok"
+                         and res["karaoke"].get("state") == "ready")
     res["retraso_peor_s"] = round(worst, 2)
     res["arranque_ia_s"] = round(ready - t0, 1) if ready else None
     with open(report, "w", encoding="utf-8") as f:

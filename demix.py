@@ -12,7 +12,7 @@ import numpy as np
 
 SR = 44100
 HOP, NFFT = 1024, 4096
-FRAMES = {"1.5": 65}     # segundos aprox. -> tramas de 1024 muestras
+FRAMES = {"1.5": 65, "7.8": 336}     # segundos aprox. -> tramas de 1024 muestras (vivo, karaoke)
 WINDOW = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(NFFT) / NFFT)).astype(np.float32)
 NORM = np.float32(np.sqrt(NFFT))
 
@@ -56,7 +56,7 @@ def istft_tail(spec, tail):
 # ---------------------------------------------------------------- motores
 
 class OrtEngine:
-    def __init__(self, path, kind, threads, device):
+    def __init__(self, path, kind, threads, device, lean=False):
         import onnxruntime as ort
         so = ort.SessionOptions()
         so.log_severity_level = 3
@@ -69,6 +69,8 @@ class OrtEngine:
         else:
             so.intra_op_num_threads = threads
             so.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            if lean:                           # la mitad de memoria con la ventana larga, igual de rápido
+                so.enable_cpu_mem_arena = so.enable_mem_pattern = False
             prov = ["CPUExecutionProvider"]
         self.s = ort.InferenceSession(path, so, providers=prov)
         if kind == "dml" and "DmlExecutionProvider" not in self.s.get_providers():
@@ -94,12 +96,12 @@ class OvEngine:
 
 
 class Demixer:
-    def __init__(self, models, engine, window, threads=4, device=0, cache=None):
+    def __init__(self, models, engine, window, threads=4, device=0, cache=None, lean=False):
         self.T = FRAMES[window]
         self.n = self.T * HOP
         path = os.path.join(models, f"htdemucs_{window}.onnx")
         if engine in ("dml", "cpu"):
-            self.net = OrtEngine(path, engine, threads, device)
+            self.net = OrtEngine(path, engine, threads, device, lean)
         else:
             self.net = OvEngine(path, "GPU", cache)
         self.engine, self.window = engine, window

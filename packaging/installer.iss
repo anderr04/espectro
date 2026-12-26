@@ -1,5 +1,5 @@
 ﻿; Instalador de Espectro (Inno Setup 6). Por usuario: no pide administrador.
-#define Version "1.1.2"
+#define Version "1.2.0"
 [Setup]
 AppId={{6B0B5B0E-2C0D-4C0B-9D3E-5E1F0A7C9E21}
 AppName=Espectro

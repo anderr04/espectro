@@ -1,7 +1,9 @@
 """Convierte HTDemucs (PyTorch) a ONNX, sin la STFT (se calcula fuera, en numpy).
 
 Solo hace falta para regenerar models/. Necesita: torch, demucs, onnx.
-Saca un grafo por cada duración de ventana; todos comparten htdemucs.bin.
+Saca un grafo por cada duración de ventana; todos comparten htdemucs.bin. La
+primera ventana (la del modo en vivo) decide ese archivo; lo que solo usa otra
+va dentro de su .onnx, así que añadir ventanas no cambia nada de lo anterior.
 
     python tools/export_model.py models
 """
@@ -17,7 +19,7 @@ from demucs.pretrained import get_model
 from onnx import TensorProto, external_data_helper as ext, numpy_helper
 
 HOP = 1024
-FRAMES = {"1.5": 65}     # segundos aprox. -> tramas de 1024 muestras
+FRAMES = {"1.5": 65, "7.8": 336}     # segundos aprox. -> tramas de 1024 muestras (vivo, karaoke)
 ORDER = ("vocals", "drums", "bass", "other")
 
 
@@ -76,6 +78,8 @@ def main(out):
             raw = np.ascontiguousarray(a).tobytes()
             h = hashlib.sha256(raw).hexdigest()
             if h not in seen:
+                if name != next(iter(FRAMES)):
+                    continue
                 blob.extend(bytes(-len(blob) % 4096))
                 seen[h] = len(blob)
                 blob.extend(raw)
@@ -85,13 +89,17 @@ def main(out):
             ext.set_external_data(t, "htdemucs.bin", seen[h], len(raw))
             t.ClearField("raw_data")
             t.data_location = TensorProto.EXTERNAL
+        # con otros pesos daría basura sin avisar: se apunta cuáles son los suyos
+        weights = hashlib.sha256(blob).hexdigest()
+        if name != next(iter(FRAMES)):
+            onnx.helper.set_model_props(g, {"pesos": weights})
         path = os.path.join(out, f"htdemucs_{name}.onnx")
         with open(path, "wb") as fh:
             fh.write(g.SerializeToString())
         print(path, os.path.getsize(path) // 1024, "KB")
     with open(os.path.join(out, "htdemucs.bin"), "wb") as fh:
         fh.write(blob)
-    print("pesos:", len(blob) // 2**20, "MB")
+    print("pesos:", len(blob) // 2**20, "MB", weights)
 
 
 if __name__ == "__main__":
