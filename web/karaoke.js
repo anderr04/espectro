@@ -52,6 +52,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
     $('#k-bar').hidden = $('#k-cancel').hidden = progress === null;
     $('#k-bar').style.setProperty('--p', 100 * (progress || 0) + '%');
   }
+  const ready = () => voice === 100 ? 'Lista: baja la voz para cantar tú' : 'Lista';
   async function showCache(path, body) {
     if (path) await post(path, body);
     const s = await json('settings'), sel = $('#k-limit');
@@ -217,7 +218,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
       ok = await handover(m, true, alive);
     } finally { if (!ok && mixer !== m) m.drop(); }
     if (!ok || !alive()) return;
-    show('Lista', { warn });
+    show(ready(), { warn });
     m.set(voice / 100, 0.4);                 // entra con la voz entera, igual que sonaba, y luego la baja
   }
   function rescue(m) {                       // el archivo preparado ya no está: seguir con el normal donde iba
@@ -251,9 +252,14 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
         if (!alive()) return;
         const r = await fetch(`/karaoke/start/${id}?frames=${pcm.frames}`, { method: 'POST', body: pcm.body, signal: abort.signal });
         if (!r.ok) throw new Error('no se ha podido pasar el audio');
+        let t0 = 0;                          // desde que hay progreso, para calcular lo que queda
         while (alive() && (s = await json('state/' + id)).state !== 'ready') {
           if (s.state === 'error' || s.state === 'none') throw new Error(s.error || 'se ha interrumpido');
-          show(s.state === 'separando' ? `Separando la voz… ${Math.round(s.progress * 100)} %` : 'Eligiendo motor…',
+          if (s.state === 'separando' && !t0) t0 = performance.now();
+          const left = s.progress > 0.05 ? (performance.now() - t0) / 1000 / s.progress * (1 - s.progress) : 0;
+          show(s.state === 'separando' ? `Separando la voz… ${Math.round(s.progress * 100)} %`
+            + (left > 90 ? ` · quedan ${Math.round(left / 60)} min` : left > 5 ? ` · quedan ${Math.ceil(left / 5) * 5} s` : '')
+            : s.trying ? `Probando ${s.trying} (solo la primera vez)…` : 'Cargando la IA…',
             { progress: s.progress, warn: [s.warn, s.resting ? 'La IA en vivo descansa mientras tanto' : ''].filter(Boolean).join('. ') });
           await wait(400);
         }
@@ -272,7 +278,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
     if (on) {
       showCache();
       run++;                                 // si aún se estaba apagando, que lo deje
-      if (mixer) { json('state/' + mixer.id); mixer.set(voice / 100, 0.3); show('Lista'); } else prepare(player.current(), 0);
+      if (mixer) { json('state/' + mixer.id); mixer.set(voice / 100, 0.3); show(ready()); } else prepare(player.current(), 0);
       return;
     }
     run++; if (abort) abort.abort();
@@ -292,7 +298,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
   });
   function setVoice(v) {
     voice = v; slider.value = v; slider.style.setProperty('--p', v + '%'); $('#k-pct').textContent = v + ' %';
-    if (mixer && on) mixer.set(v / 100);
+    if (mixer && on) { mixer.set(v / 100); $('#k-state').textContent = ready(); }
   }
   slider.addEventListener('input', () => setVoice(+slider.value));
   btn.addEventListener('click', () => setOn(!on));

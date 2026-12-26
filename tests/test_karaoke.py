@@ -129,6 +129,14 @@ class Motor(unittest.TestCase):
         e, _, _ = self.pick(Net(delay=0.05), cpu_delay=0.01)
         self.assertEqual(e.choice["engine"], "cpu")
 
+    def test_integrada_que_no_compensa_no_se_repite(self):
+        """En un portátil, probarla con cada canción costaría un par de minutos."""
+        for gpu in (Net(delay=0.05), RuntimeError("no compila")):
+            e, said, _ = self.pick(gpu, cards=IGPU, cpu_delay=0.01)
+            self.assertEqual(e.choice["engine"], "cpu")
+            bad = {kw["tag"]: 1 for k, kw in said if k == "bad"}
+            self.assertEqual(karaoke.candidates(IGPU, bad), [])
+
     def test_la_validacion_en_vivo_no_cuenta(self):
         """Las marcas del modo en vivo ("dml:RTX") no valen para la ventana larga."""
         e, _, built = self.pick(Net(), {"bad": {"dml:RTX": 1}, "ok": {"dml:RTX": {"cpu": 9}}})
@@ -219,6 +227,13 @@ def crash_on_gpu(conn, pcm, frames, out, cfg, force):
     os._exit(3)
 
 
+def hang_on_gpu(conn, pcm, frames, out, cfg, force):
+    if force == "cpu":
+        return good(conn, pcm, frames, out, cfg, force)
+    conn.send({"k": "trying", "tag": "1:ovgpu:Intel(R) Iris(R) Xe Graphics"})
+    time.sleep(60)
+
+
 class Trabajo(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -292,6 +307,18 @@ class Trabajo(unittest.TestCase):
         self.assertEqual(self.rests, [True, False])        # solo mientras se prueba el motor
         time.sleep(0.2)
         self.assertEqual(self.calls, ["after"])            # y al final vuelve a medir su retraso
+
+    def test_grafica_que_no_acaba_de_arrancar(self):
+        with mock.patch.object(karaoke, "TRY_MAX", 1.5):
+            k = self.make(hang_on_gpu)
+            self.go(k)
+            time.sleep(1)
+            self.assertEqual(k.state("1")["trying"], "Intel Iris Xe")
+            s = self.wait(k, "ready", "error")
+        self.assertEqual(s["state"], "ready", s)
+        self.assertIn("tarda demasiado", s["warn"])
+        self.assertIn("1:ovgpu:Intel(R) Iris(R) Xe Graphics", k.cache.settings()["bad"])
+        self.assertEqual(self.calls, [])                   # nada que proteger en la IA en vivo
 
     def test_driver_que_tumba_el_proceso(self):
         hardware.save_config(bad=["viejo"], choices={"a": 1})

@@ -30,6 +30,7 @@ OVERLAP = 0.25                 # parte de cada tramo que se funde con el siguien
 MAX_SECONDS = 15 * 60
 VERSION = 1                    # súbelo si cambia el modelo o el formato: invalida lo guardado
 LIMIT_MB = 2048                # límite de la caché si no se cambia
+TRY_MAX = 90                   # s para probar una gráfica; si no, el procesador
 GPU_REST = 0.3                 # descanso entre tramos, para que la gráfica atienda al dibujo
 SETTLED = ("ready", "apagada", "apagado", "no disponible")   # la IA en vivo ya no está arrancando
 
@@ -130,6 +131,8 @@ class Engine:
             except Exception as e:  # noqa: BLE001
                 print("karaoke, motor descartado:", tag, e, flush=True)
                 say("warn", text=f"{hardware.short(c['name'])}: {reason(e)} con la ventana larga")
+                if c["integrated"]:                # en una dedicada puede ser pasajero (un juego abierto)
+                    say("bad", tag=tag, why=reason(e))
                 continue
             if known is None:
                 if ref is None:
@@ -145,6 +148,8 @@ class Engine:
             self.cpu_time = known["cpu"]
             if t > self.cpu_time * (0.7 if c["integrated"] else 0.9):
                 say("warn", text=f"{hardware.short(c['name'])}: más lenta que el procesador con la ventana larga")
+                if c["integrated"]:
+                    say("bad", tag=tag, why="más lenta que el procesador")
                 continue
             self.net, self.choice = net, c
             break
@@ -364,6 +369,7 @@ class Job:
         self.state, self.progress, self.warns = "preparando", 0.0, []
         self.engine, self.dedicated, self.error, self.meta = "", False, "", None
         self.proc, self.cancelled = None, False
+        self.trying = ""                           # gráfica que se está probando por primera vez
         self.gpufail = False                       # la gráfica ha fallado por el camino
         self.shared = False                        # ha trabajado a la vez que la IA en vivo
 
@@ -394,7 +400,7 @@ class Karaoke:
         warn = " · ".join(j.warns) if j else ""
         if j and j.state != "ready":
             return {"state": j.state, "progress": round(j.progress, 3), "engine": j.engine,
-                    "warn": warn, "error": j.error, "resting": self.resting}
+                    "trying": j.trying, "warn": warn, "error": j.error, "resting": self.resting}
         try:
             key = self.cache.key(path)
         except OSError:                            # el archivo ya no está
@@ -466,13 +472,13 @@ class Karaoke:
                    and (self.live() or {}).get("state", "ready") not in SETTLED):
                 time.sleep(0.2)
             for force in (self.force, "cpu"):
-                crashed = self.attempt(job, part, force)
-                if not crashed or job.cancelled:
+                failed = self.attempt(job, part, force)
+                if not failed or job.cancelled:
                     break
-                # el driver ha tumbado el proceso: ese motor no se repite
-                job.gpufail = True
-                self.mark("bad", crashed, "se cerró de golpe")
-                job.warns.append("La gráfica ha fallado: sigo con el procesador")
+                tag, slow = failed                 # ese motor no se repite
+                job.gpufail |= not slow
+                self.mark("bad", tag, "tarda demasiado" if slow else "se cerró de golpe")
+                job.warns.append(f"La gráfica {'tarda demasiado' if slow else 'ha fallado'}: sigo con el procesador")
         except Exception as e:  # noqa: BLE001
             print("karaoke:", e, flush=True)
             job.state, job.error = "error", str(e)[:200]
@@ -491,7 +497,8 @@ class Karaoke:
                 self.after()
 
     def attempt(self, job, part, force):
-        """Una pasada en su proceso. Devuelve la marca del motor si se cayó con él."""
+        """Una pasada en su proceso. Si el motor se cae o no acaba de arrancar,
+        devuelve (su marca, si fue por lento)."""
         ctx = mp.get_context("spawn")
         rx, tx = ctx.Pipe(False)
         with self.lock:
@@ -502,19 +509,26 @@ class Karaoke:
                                    args=(tx, job.pcm, job.frames, part, self.cache.settings(), force))
             job.proc.start()
         tx.close()
-        tag, over = None, False
+        tag, over, since = None, False, 0.0
         self.balance(job)
         while not over:
             try:
                 if not rx.poll(0.5):
                     self.balance(job)              # la IA en vivo ha podido cambiar de motor
+                    if tag and not job.engine and time.monotonic() - since > TRY_MAX:
+                        job.proc.kill()
+                        job.proc.join(5)
+                        rx.close()
+                        return tag, True
                     continue
                 m = rx.recv()
             except (EOFError, OSError):
                 break
             k = m["k"]
             if k == "trying":
-                tag = m["tag"]
+                tag, since = m["tag"], time.monotonic()
+                known = self.cache.settings().get("ok", {})
+                job.trying = "" if tag in known else hardware.short(tag.split(":", 2)[2])
             elif k in ("ok", "bad"):
                 self.mark(k, m["tag"], m.get("info") or m.get("why"))
             elif k == "warn":
@@ -543,7 +557,8 @@ class Karaoke:
             return None
         if tag is None:
             job.state, job.error = "error", "el proceso se ha cerrado"
-        return tag
+            return None
+        return tag, False
 
     def mark(self, kind, tag, value):
         cur = self.cache.settings().get(kind, {})
