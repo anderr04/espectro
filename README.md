@@ -34,7 +34,7 @@ Para que la música se abra siempre con Espectro, deja marcada la última casill
 
 Solo al reproducir un archivo: con una canción abierta aparece un micrófono en el reproductor (tecla `K`). Una IA separa la canción entera mientras sigue sonando y, al terminar, regulas la voz de 0 a 100 %. Con el procesador tarda del orden de lo que dura la canción; después queda guardada y entra en unos segundos.
 
-La letra sale en grande sobre el visualizador. Se usa el `.lrc` que haya junto a la canción con su mismo nombre y, si no hay, se puede buscar en [LRCLIB](https://lrclib.net) con tu permiso. Si va adelantada o atrasada, se ajusta con `,` y `.`, y se recuerda para esa canción.
+La letra sale en grande sobre el visualizador. Se usa el `.lrc` que haya junto a la canción con su mismo nombre y, si no hay, se puede buscar en [LRCLIB](https://lrclib.net) con tu permiso. Si no acierta, con *Otra* eliges entre las que ha encontrado viendo cómo empiezan. Si va adelantada o atrasada, se ajusta con `,` y `.`, y se recuerda para esa canción.
 
 Las canciones preparadas ocupan unos 21 MB por minuto. El límite (2 GB) se cambia en el mismo panel, y al llegar se borran las que llevan más tiempo sin sonar. Máximo, 15 minutos por canción.
 
