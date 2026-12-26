@@ -1,0 +1,24 @@
+#karaoke {
+  position: absolute; right: 8px; bottom: 64px; width: 268px; z-index: 6; padding: 10px 12px; display: grid; gap: 9px;
+  background: rgba(8,8,26,.96); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 8px 40px #000;
+}
+#karaoke[hidden], #karaoke [hidden] { display: none; }
+body.fs.idle #karaoke { opacity: 0; pointer-events: none; }
+#karaoke .row { display: flex; align-items: center; gap: 8px; }
+#karaoke .row > :first-child { flex: 1; }
+#k-state { color: var(--text-hi); font-size: 12px; }
+#k-warn { color: #ffd84a; }
+#k-bar { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #8a3cff, var(--accent)) 0/var(--p, 0%) 100% no-repeat, #1c1c40; }
+#k-voice { appearance: none; width: 100%; height: 14px; margin: 0; background: none; cursor: pointer; outline: none; }
+#k-voice::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px; background: linear-gradient(90deg, #8a3cff, var(--accent)) 0/var(--p, 0%) 100% no-repeat, #1c1c40;
+}
+#k-voice::-webkit-slider-thumb {
+  appearance: none; width: 11px; height: 11px; margin-top: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px var(--accent);
+}
+#karaoke output { color: var(--text-hi); font-variant-numeric: tabular-nums; }
+#karaoke button, #karaoke select {
+  font: inherit; color: var(--text); background: #14143a; border: 1px solid var(--line); border-radius: 3px; padding: 2px 7px; cursor: pointer;
+}
+#karaoke button:hover, #karaoke select:hover { color: var(--text-hi); }
+#k-cache { padding-top: 8px; border-top: 1px solid var(--line); }
