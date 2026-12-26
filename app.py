@@ -38,7 +38,7 @@ import hardware
 import karaoke
 import player
 
-VERSION = "1.1.2"
+VERSION = "1.2.0"
 APP_ID = "anderr04.Espectro"          # el mismo que pone el instalador en los accesos
 WEB = hardware.resource("web")
 ICON = hardware.resource("espectro.ico")
