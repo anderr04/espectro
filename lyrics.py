@@ -13,6 +13,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 import player
 
@@ -91,15 +92,45 @@ def plain(s):
     return " ".join(re.findall(r"\w+", "".join(c for c in s if not unicodedata.combining(c))))
 
 
-def best(found, title, seconds):
-    """La letra que mejor cuadra: antes una sincronizada, y luego la de duración más parecida."""
-    want, ok = plain(re.sub(r"\s*[(\[].*", "", title)) or plain(title), []
+def core(s):
+    """Sin lo que va entre paréntesis: «Aserejé (The Ketchup Song) [Spanish Version]» → «Aserejé»."""
+    return re.sub(r"\s*[(\[][^)\]]*[)\]]", "", s).strip() or s
+
+
+SPANISH = set("que de la el y en los se por con una un su para del las no es mi tu me te lo le mas como pero ya si yo".split())
+ENGLISH = set("the and you to a i in of it that is my on for your he she we be with all this but so are at".split())
+
+
+def language(text):
+    """"es", "en" o "" si no está claro."""
+    words = plain(text).split()
+    es, en = sum(w in SPANISH for w in words), sum(w in ENGLISH for w in words)
+    lean = (es - en) / (es + en + 1)
+    return "es" if lean > 0.2 else "en" if lean < -0.2 else ""
+
+
+def rank(found, artist, title, seconds):
+    """Letras distintas que pueden ser la de esta canción, la más probable primero.
+    Artista y título pueden venir cambiados de orden, y en LRCLIB una «versión en
+    español» puede llevar la letra en inglés: por eso se mira el idioma del texto."""
+    names = f"{artist} {title}"
+    want = "es" if re.search("spanish|español|castellano", names, re.I) else "en" if re.search("english|inglés", names, re.I) else ""
+    mine, ok, seen = set(plain(core(artist) + " " + core(title)).split()), [], set()
     for r in found:
-        name = plain(f"{r.get('trackName') or r.get('name') or ''}")
+        text = r.get("syncedLyrics") or r.get("plainLyrics") or ""
         gap = abs(float(r.get("duration") or 0) - seconds) if seconds else 0.0
-        if want in name and gap <= FAR and (r.get("syncedLyrics") or r.get("plainLyrics") or r.get("instrumental")):
-            ok.append((not r.get("syncedLyrics"), round(gap, 1), len(name), r))
-    return min(ok, key=lambda x: x[:3])[3] if ok else None
+        theirs = set(plain(f"{r.get('artistName') or ''} {r.get('trackName') or r.get('name') or ''}").split())
+        match = len(mine & theirs) / max(1, len(mine))
+        if r.get("id") in seen or gap > FAR or match < 0.6 or not (text or r.get("instrumental")):
+            continue
+        seen.add(r.get("id"))
+        ok.append(((not r.get("syncedLyrics"), bool(want) and language(text) != want, gap > CLOSE, -match, gap), r, set(plain(text).split())))
+    ok.sort(key=lambda x: x[0])
+    out = []
+    for _, r, words in ok:                         # muchas son la misma con otra errata
+        if not any(len(words & w) >= 0.6 * len(words | w) for _, w in out):
+            out.append((r, words))
+    return [r for r, _ in out[:6]]
 
 
 # ---------------------------------------------------------------- LRCLIB
@@ -123,22 +154,24 @@ def ask(what, **params):
 
 
 def online(artist, title, album="", seconds=0.0):
-    """Busca en LRCLIB. → letra como en `parse` + avisos, o None."""
-    r = ask("get", artist_name=artist, track_name=title, album_name=album, duration=round(seconds) or None) if artist else None
-    if not r or not r.get("syncedLyrics"):
-        found = ask("search", track_name=title, artist_name=artist) or []
-        if not best(found, title, seconds) and artist:
-            found = ask("search", q=f"{artist} {title}") or []
-        r = best(([r] if r else []) + found, title, seconds)
-    if not r:
-        return None
-    if r.get("instrumental") and not (r.get("syncedLyrics") or r.get("plainLyrics")):
-        return {"synced": False, "lines": [], "warn": "Es un tema instrumental"}
-    out = parse(r.get("syncedLyrics") or r["plainLyrics"])
-    gap = abs(float(r.get("duration") or 0) - seconds) if seconds else 0
-    if out["synced"] and gap > CLOSE:
-        out["warn"] = f"La letra es de una versión que dura {gap:.0f} s distinta: puede hacer falta ajustar el desfase"
-    out["found"] = f"{r.get('artistName', '')} – {r.get('trackName', '')}"
+    """Busca en LRCLIB. → letras posibles como en `parse`, la más probable primero."""
+    a, t = core(artist), core(title)
+    asks = [("search", {"track_name": t, "artist_name": a}), ("search", {"q": f"{a} {t}".strip()})]
+    if artist:
+        asks += [("get", {"artist_name": artist, "track_name": title, "album_name": album, "duration": round(seconds) or None}),
+                 ("search", {"track_name": a, "artist_name": t})]       # «Título - Artista»
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda x: ask(x[0], **x[1]), asks))
+    found = [r for g in got if g for r in (g if isinstance(g, list) else [g])]
+    out = []
+    for r in rank(found, artist, title, seconds):
+        x = parse(r.get("syncedLyrics") or r.get("plainLyrics") or "")
+        gap = abs(float(r.get("duration") or 0) - seconds) if seconds else 0
+        if not x["lines"]:
+            x["warn"] = "Es un tema instrumental"
+        elif x["synced"] and gap > CLOSE:
+            x["warn"] = f"La letra es de una versión que dura {gap:.0f} s distinta: puede hacer falta ajustar el desfase"
+        out.append({**x, "found": f"{r.get('artistName') or ''} – {r.get('trackName') or ''}", "album": r.get("albumName") or ""})
     return out
 
 
@@ -171,18 +204,24 @@ class Lyrics:
                 out = {**parse(read(near)), "source": "archivo"}
             except OSError:
                 pass
-        if not out["lines"] and old.get("lyrics"):
-            out = {**old["lyrics"], "source": "LRCLIB"}
-        return {**out, "offset": old.get("offset", 0.0), "allowed": self.cache.settings().get("lrclib"),
+        options = old.get("options") or []
+        if not out["lines"] and options:
+            out = {**options[min(old.get("choice", 0), len(options) - 1)], "source": "LRCLIB"}
+        # para elegir otra basta con cómo empieza cada una
+        heads = [{"found": o["found"], "album": o["album"], "synced": o["synced"],
+                  "start": [t for _, t in o["lines"] if t][:3]} for o in options]
+        return {**out, "options": heads, "choice": old.get("choice", 0), "offset": old.get("offset", 0.0), "allowed": self.cache.settings().get("lrclib"),
                 "query": guess(song)}
 
     def order(self, song, msg):
-        """Órdenes de la ventana: permiso, búsqueda y desfase."""
+        """Órdenes de la ventana: permiso, búsqueda, elegir otra letra y desfase."""
         key = self.cache.key(song)
         if "allow" in msg:
             self.cache.settings(lrclib=bool(msg["allow"]))
         if "offset" in msg:
             self.save(key, offset=round(min(60.0, max(-60.0, float(msg["offset"]))), 2))
+        if "choose" in msg and 0 <= int(msg["choose"]) < len(self.saved(key).get("options") or []):
+            self.save(key, choice=int(msg["choose"]), offset=0.0)
         if "search" in msg:
             if not (self.cache.settings().get("lrclib") or msg.get("once") is True):
                 return {"error": "sin permiso para buscar en internet"}
@@ -196,7 +235,7 @@ class Lyrics:
             print(f"karaoke: LRCLIB, {'encontrada' if got else 'nada'} en {time.monotonic() - t:.1f} s", flush=True)
             if not got:
                 return {"error": "no está en LRCLIB"}
-            self.save(key, lyrics=got)
+            self.save(key, options=got, choice=0)
         return self.load(song)
 
     def clear(self, keep=None):

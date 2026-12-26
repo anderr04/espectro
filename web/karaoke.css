@@ -6,7 +6,7 @@
 #karaoke { transition: opacity .3s; }
 /* con el ratón quieto deja ver la letra, salvo mientras prepara la canción */
 body.fs.idle #karaoke, body.letra.idle #karaoke:has(#k-bar[hidden]) { opacity: 0; pointer-events: none; }
-#karaoke .row { display: flex; align-items: center; gap: 8px; }
+#karaoke .row { display: flex; align-items: center; gap: 6px; }
 #karaoke .row > :first-child { flex: 1; }
 #k-used { white-space: nowrap; }
 #k-state { color: var(--text-hi); font-size: 12px; }
@@ -56,6 +56,9 @@ body.fs.idle #k-view { top: 0; bottom: 0; }
 #k-card button { font: inherit; color: var(--text); background: #14143a; border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; }
 #k-card button:first-child { color: #fff; background: rgba(255,79,208,.28); border-color: rgba(255,79,208,.5); }
 #k-card button:hover { filter: brightness(1.3); }
+#k-card.pick { width: min(560px, 86%); } #k-card .opts { display: grid; gap: 6px; max-height: 46vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #33336b transparent; }
+#k-card .opts button, #k-card .opts button:first-child { display: grid; gap: 3px; text-align: left; color: var(--text); background: #0f0f2c; border-color: var(--line); }
+#k-card .opts button.on { border-color: var(--accent); background: rgba(255,79,208,.12); } #k-card .opts b { color: var(--text-hi); font-weight: 600; }
 #karaoke button:disabled { opacity: .4; cursor: default; } #karaoke #k-show.on { color: var(--accent); }
 #k-net { cursor: pointer; } #k-net input { accent-color: var(--accent); margin: 0; }
 @media (prefers-reduced-motion: reduce) { #k-lines.synced, #k-lines.synced p { transition: none; } }

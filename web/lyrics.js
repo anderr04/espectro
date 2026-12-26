@@ -8,7 +8,7 @@
   $('#grid').after(view);
   const row = document.createElement('div'); row.className = 'row'; row.id = 'k-letra';
   row.innerHTML = `<span>Letra <output id="k-off"></output></span><button id="k-minus" title="La letra sale antes (,)">−</button>
-    <button id="k-plus" title="La letra sale después (.)">+</button><button id="k-show" title="Ver u ocultar la letra (V)">Vista</button>`;
+    <button id="k-plus" title="La letra sale después (.)">+</button><button id="k-other" title="No es esta letra: elegir otra">Otra</button><button id="k-show" title="Ver u ocultar la letra (V)">Vista</button>`;
   $('#k-cache').before(row);
   const online = document.createElement('label'); online.className = 'row'; online.id = 'k-net';
   online.innerHTML = '<span>Buscar letras en LRCLIB</span><input type="checkbox">';
@@ -67,7 +67,8 @@
     }));
     offset();
     if (d.lines.length) {
-      note(d.synced ? d.warn : 'Esta letra no está sincronizada: no puede seguir la canción');
+      note(!d.synced ? 'Esta letra no está sincronizada: no puede seguir la canción'
+        : d.warn || (d.options.length > 1 && d.fresh ? 'Hay varias letras para esta canción. ¿No es esta? Pulsa «Otra» en el panel' : ''));
     } else if (d.warn) note(d.warn);
     else ask(d.allowed === false ? 'No hay letra junto a la canción' : '');
   }
@@ -75,6 +76,7 @@
     const o = data ? data.offset : 0;
     $('#k-off').textContent = data && data.synced ? (o > 0 ? '+' : '') + o.toFixed(1).replace('.', ',').replace('-', '−') + ' s' : '';
     for (const b of [$('#k-minus'), $('#k-plus')]) b.disabled = !data || !data.synced;
+    $('#k-other').disabled = !data || data.source === 'archivo';       // el .lrc lo ha puesto el usuario
   }
   function move(d) {
     if (!data || !data.synced) return;
@@ -85,6 +87,27 @@
   function note(text) {
     card.hidden = !text; card.className = 'note'; card.textContent = text || '';
     clearTimeout(note.t); if (text && data.synced) note.t = setTimeout(() => { card.hidden = true; }, 7000);
+  }
+
+  // Las letras encontradas, con cómo empieza cada una, para elegir a ojo.
+  function other() {
+    if (!data || data.source === 'archivo') return;
+    if (!view.hidden && !card.hidden && card.className === 'pick') { card.hidden = true; return; }
+    open = true; show(true); clearTimeout(note.t);
+    if (!data.options.length) { ask(); return; }
+    card.hidden = false; card.className = 'pick';
+    card.innerHTML = '<h3>¿Cuál es la letra?</h3><div class="opts"></div><div class="row"><button name="more">Buscar con otro nombre</button><button name="shut">Cerrar</button></div>';
+    $('.opts', card).append(...data.options.map((o, i) => {
+      const b = document.createElement('button'), t = document.createElement('b'), s = document.createElement('small');
+      b.classList.toggle('on', i === data.choice);
+      t.textContent = o.start.join(' / ') || 'Instrumental, sin letra';
+      s.textContent = [o.found, o.album, o.synced ? '' : 'sin sincronizar'].filter(Boolean).join(' · ');
+      b.append(t, s);
+      b.addEventListener('click', async () => { const my = id, r = await post({ choose: i }); if (my === id) render(r); });
+      return b;
+    }));
+    $('[name=more]', card).addEventListener('click', () => ask('Buscar otra letra'));
+    $('[name=shut]', card).addEventListener('click', () => { card.hidden = true; });
   }
 
   // Pide permiso enseñando exactamente lo que saldría; los datos se pueden corregir.
@@ -117,7 +140,7 @@
     let r;
     try { r = await post({ ...extra, search: q }); } catch (e) { r = { error: 'no se ha podido buscar' }; }
     if (my !== asked || song !== id) return;
-    r.error ? ask('No la he encontrado: ' + r.error) : render(r);
+    r.error ? ask('No la he encontrado: ' + r.error) : render({ ...r, fresh: true });
   }
   async function load(song) {
     id = song; data = null; asked++; clearTimeout(saveT); box.replaceChildren(); card.hidden = true; offset();
@@ -139,6 +162,7 @@
   $('#k-exit').addEventListener('click', toggle);
   $('#k-minus').addEventListener('click', () => move(-0.1));
   $('#k-plus').addEventListener('click', () => move(0.1));
+  $('#k-other').addEventListener('click', other);
   net.addEventListener('change', async () => {
     if (!data) return;
     await post({ allow: net.checked }); data.allowed = net.checked;
