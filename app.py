@@ -702,7 +702,6 @@ def selftest(report):
     except Exception as e:  # noqa: BLE001
         res["openvino"] = "error: " + str(e)[:300]
     res["reproductor"] = check_player(origin)
-    res["karaoke"] = karaoke.check(demo_audio(karaoke.SR)[0][:12 * karaoke.SR].T)
     levels, worst, t0, ready = [], 0.0, time.monotonic(), None
     with connect(f"ws://127.0.0.1:{NET['ws']}", origin=origin, max_size=None) as ws:
         pos = rate = head = None
@@ -728,6 +727,8 @@ def selftest(report):
                 head = m["k0"] + len(m["v"]) // 4
                 res["stems"] += 1
                 levels.append(np.array(m["v"]).reshape(-1, 4))
+    # al final: a la vez falsearía la medida de la IA en vivo
+    res["karaoke"] = karaoke.check(demo_audio(karaoke.SR)[0][:12 * karaoke.SR].T)
     if levels:
         v = np.concatenate(levels)
         res["niveles"] = dict(zip(("voz", "bateria", "bajo", "otros"), np.round(v.mean(0), 4).tolist()))
