@@ -3,12 +3,15 @@ con tiempos, memoria y uso de la gráfica. No toca los ajustes ni la caché de l
 
     .venv\\Scripts\\python tools\\probar_karaoke.py "uno.mp3" "dos.flac" "tres.m4a"
 
+Sin canciones abre un selector, y al acabar una página para escucharlas.
 Opciones: --cpu (sin gráfica), --salida carpeta, --navegador (si no hay WebView2).
 Sigue el mismo camino que la app: descodifica la ventana y separa un proceso aparte.
 """
 
 import argparse
+import ctypes
 import hashlib
+import html
 import json
 import os
 import re
@@ -20,6 +23,7 @@ import threading
 import time
 import wave
 import webbrowser
+from urllib.parse import quote
 
 import numpy as np
 
@@ -109,6 +113,54 @@ def export(folder, wav, meta, pcm):
     return err, err <= 0.51 / 32767 / meta["gain"] + 1e-6
 
 
+def pick():
+    """Selector de archivos de Windows (varias canciones)."""
+    from ctypes import wintypes as w
+
+    class Ofn(ctypes.Structure):
+        _fields_ = [("size", w.DWORD), ("owner", w.HWND), ("inst", w.HINSTANCE), ("filter", ctypes.c_void_p), ("cf", w.LPWSTR),
+                    ("ncf", w.DWORD), ("idx", w.DWORD), ("file", ctypes.c_void_p), ("nfile", w.DWORD), ("title", w.LPWSTR),
+                    ("ntitle", w.DWORD), ("dir", w.LPCWSTR), ("caption", w.LPCWSTR), ("flags", w.DWORD), ("off", w.WORD),
+                    ("ext", w.WORD), ("defext", w.LPCWSTR), ("data", w.LPARAM), ("hook", ctypes.c_void_p),
+                    ("templ", w.LPCWSTR), ("res", ctypes.c_void_p), ("res2", w.DWORD), ("flagsex", w.DWORD)]
+    buf = ctypes.create_unicode_buffer(1 << 16)
+    kinds = ctypes.create_unicode_buffer("Música\0" + ";".join("*" + e for e in app.player.TYPES) + "\0")
+    o = Ofn(size=ctypes.sizeof(Ofn), filter=ctypes.addressof(kinds), file=ctypes.addressof(buf), nfile=len(buf),
+            dir=os.path.expanduser("~\\Music"), caption="Elige tres canciones (Ctrl + clic)",
+            flags=0x80000 | 0x200 | 0x1000 | 0x8)              # explorador, varias, que existan, no cambiar de carpeta
+    if not ctypes.windll.comdlg32.GetOpenFileNameW(ctypes.byref(o)):
+        return []
+    parts = buf[:].split("\0\0")[0].split("\0")
+    return [os.path.join(parts[0], n) for n in parts[1:]] or parts
+
+
+RESULT = """<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Prueba de karaoke</title><style>
+body{background:#05050f;color:#d9dcff;font:15px "Segoe UI",sans-serif;max-width:680px;margin:40px auto;padding:0 20px}
+h2{font-size:17px;margin:34px 0 10px}label{display:grid;grid-template-columns:90px 1fr;align-items:center;margin:6px 0}
+audio{width:100%%;height:34px}p{color:#8b8fc4;font-size:13px}button{font:inherit;color:#fff;background:#8a3cff;border:0;
+border-radius:6px;padding:9px 16px;cursor:pointer}</style>%s
+<p><button onclick="navigator.clipboard.writeText(document.querySelector('#d').textContent).then(()=>this.textContent='Copiado')">
+Copiar las medidas</button></p><pre id="d" hidden>%s</pre></html>"""
+
+
+def result_page(folder, report, info):
+    """Página con los audios; las medidas van en un botón para copiarlas de una vez."""
+    rows = []
+    for r in report:
+        rows.append(f"<h2>{html.escape(r['cancion'])}</h2>")
+        if "error" in r:
+            rows.append(f"<p>No se ha podido: {html.escape(str(r['error']))}</p>")
+            continue
+        for name, text in (("base", "Sin voz"), ("voz", "Solo voz"), ("mezcla", "Completa")):
+            rows.append(f'<label>{text}<audio controls preload="none" src="{html.escape(quote(r["carpeta"]))}/{name}.wav"></audio></label>')
+        rows.append(f"<p>{html.escape(r['motor'])} · {r['total_s']} s para {r['duracion_s']:.0f} s de música"
+                    + (f" · {html.escape(r['avisos'])}" if r["avisos"] else "") + "</p>")
+    page = os.path.join(folder, "resultado.html")
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(RESULT % ("".join(rows), html.escape(json.dumps(info, ensure_ascii=False))))
+    return page
+
+
 def check_models():
     long, weights = (hardware.resource("models", n) for n in ("htdemucs_7.8.onnx", "htdemucs.bin"))
     for f in (long, weights):
@@ -126,14 +178,17 @@ def check_models():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("canciones", nargs="+")
+    ap.add_argument("canciones", nargs="*")
     ap.add_argument("--salida", default="karaoke_prueba")
     ap.add_argument("--cpu", action="store_true")
     ap.add_argument("--navegador", action="store_true")
     ap.add_argument("--sin-ventana", action="store_true", help="solo escribe la dirección")
     args = ap.parse_args()
     sys.stdout.reconfigure(errors="replace")         # títulos que la consola no sepa escribir
-    songs = [os.path.abspath(p) for p in args.canciones]
+    picked = not args.canciones
+    songs = [os.path.abspath(p) for p in args.canciones or pick()]
+    if not songs:
+        return
     for p in songs:
         if not (os.path.isfile(p) and app.player.is_audio(p)):
             sys.exit(f"No es un archivo de música: {p}")
@@ -188,7 +243,7 @@ def main():
             m.join(6)
             folder = os.path.join(args.salida, f"{n} - " + re.sub(r'[<>:"/\\|?*]', "_", name)[:60].strip())
             err, exact = export(folder, k.cache.file(k.cache.key(k.lib.path(song))), meta, os.path.join(tmp, "x.pcm"))
-            r = {"cancion": name, "duracion_s": round(o["seconds"], 1), "motor": f"{meta['engine']} · {meta['device']}",
+            r = {"cancion": name, "carpeta": os.path.basename(folder), "duracion_s": round(o["seconds"], 1), "motor": f"{meta['engine']} · {meta['device']}",
                  "avisos": s["warn"], "abrir_s": round(float(o["decode"]), 1), "elegir_motor_s": meta["load_s"],
                  "separar_s": meta["separate_s"], "total_s": round(float(o["decode"]) + total, 1),
                  "ram_pico_mb": m.ram >> 20, "cpu_media_pct": round(100 * m.cpu / max(total, 0.1) / (os.cpu_count() or 1)),
@@ -208,9 +263,13 @@ def main():
             done.add(song)
         fin.wait(10)
         os.makedirs(args.salida, exist_ok=True)
+        info = {"graficas": [g["name"] for g in hardware.gpus()], "procesador": os.environ.get("PROCESSOR_IDENTIFIER", ""),
+                "canciones": report}
         with open(os.path.join(args.salida, "informe.json"), "w", encoding="utf-8") as f:
-            json.dump({"graficas": [g["name"] for g in hardware.gpus()], "procesador": os.environ.get("PROCESSOR_IDENTIFIER", ""),
-                       "canciones": report}, f, ensure_ascii=False, indent=1)
+            json.dump(info, f, ensure_ascii=False, indent=1)
+        page = result_page(args.salida, report, info)
+        if picked:
+            webbrowser.open("file:///" + os.path.abspath(page).replace("\\", "/"))
         k.close()
         shutil.rmtree(tmp, ignore_errors=True)
         print("\nInforme:", os.path.abspath(os.path.join(args.salida, "informe.json")), flush=True)
