@@ -3,9 +3,12 @@
   background: rgba(8,8,26,.96); border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 8px 40px #000;
 }
 #karaoke[hidden], #karaoke [hidden] { display: none; }
-body.fs.idle #karaoke { opacity: 0; pointer-events: none; }
+#karaoke { transition: opacity .3s; }
+/* con el ratón quieto deja ver la letra, salvo mientras prepara la canción */
+body.fs.idle #karaoke, body.letra.idle #karaoke:has(#k-bar[hidden]) { opacity: 0; pointer-events: none; }
 #karaoke .row { display: flex; align-items: center; gap: 8px; }
 #karaoke .row > :first-child { flex: 1; }
+#k-used { white-space: nowrap; }
 #k-state { color: var(--text-hi); font-size: 12px; }
 #k-warn { color: #ffd84a; }
 #k-bar { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #8a3cff, var(--accent)) 0/var(--p, 0%) 100% no-repeat, #1c1c40; }
@@ -22,3 +25,37 @@ body.fs.idle #karaoke { opacity: 0; pointer-events: none; }
 }
 #karaoke button:hover, #karaoke select:hover { color: var(--text-hi); }
 #k-cache { padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* vista con la letra */
+#k-view {
+  position: absolute; top: 26px; left: 0; right: 0; bottom: 58px; z-index: 4; overflow: hidden;
+  background: linear-gradient(rgba(5,5,15,.84), rgba(5,5,15,.62) 45%, rgba(5,5,15,.86));
+}
+/* los paneles de detrás no se quitan, se encogen: el estéreo no sabe dibujarse sin tamaño */
+body.letra #grid.solo .panel:not(.max) { display: block; visibility: hidden; position: absolute; width: 240px; height: 140px; }
+#k-view[hidden], #k-view [hidden] { display: none; }
+body.fs.idle #k-view { top: 0; bottom: 0; }
+#k-lines { position: absolute; left: 6%; right: 6%; top: 0; bottom: 0; overflow-y: auto; padding: 60px 0; text-align: center; scrollbar-width: none; }
+#k-lines p { margin: 0; padding: .28em 0; font-size: clamp(16px, 2.2vw, 26px); line-height: 1.3; color: #c4c8f0; text-shadow: 0 1px 10px #000, 0 0 3px #000; }
+#k-lines.synced { top: 46%; bottom: auto; padding: 0; overflow: visible; transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+#k-lines.synced p { font-size: clamp(24px, 4.2vw, 58px); font-weight: 600; color: rgba(217,220,255,.62); transition: color .25s, transform .35s; }
+#k-lines.synced p.past { color: rgba(217,220,255,.32); }
+#k-lines.synced p.now { color: #fff; transform: scale(1.1); text-shadow: 0 0 26px var(--accent), 0 2px 12px #000; }
+#k-exit { position: absolute; top: 10px; right: 12px; border: 0; background: none; color: var(--text); font-size: 16px; cursor: pointer; padding: 6px 9px; }
+#k-exit:hover { color: #fff; }
+#k-card {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(430px, 80%); padding: 18px 20px; display: grid; gap: 10px;
+  background: rgba(8,8,26,.96); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 40px #000; font-size: 13px; line-height: 1.45;
+}
+#k-card.note { top: auto; bottom: 14px; transform: translateX(-50%); width: auto; max-width: 60%; padding: 7px 14px; color: #ffd84a; font-size: 12px; }
+#k-card h3 { margin: 0; font-size: 15px; color: var(--text-hi); } #k-card p { margin: 0; } #k-card small { color: #8b8fc4; }
+#k-card label { display: grid; grid-template-columns: 58px 1fr; align-items: center; }
+#k-card input { font: inherit; color: var(--text-hi); background: #0c0c26; border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; outline: none; user-select: text; }
+#k-card input:focus { border-color: var(--accent); }
+#k-card .row { display: flex; gap: 8px; }
+#k-card button { font: inherit; color: var(--text); background: #14143a; border: 1px solid var(--line); border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+#k-card button:first-child { color: #fff; background: rgba(255,79,208,.28); border-color: rgba(255,79,208,.5); }
+#k-card button:hover { filter: brightness(1.3); }
+#karaoke button:disabled { opacity: .4; cursor: default; } #karaoke #k-show.on { color: var(--accent); }
+#k-net { cursor: pointer; } #k-net input { accent-color: var(--accent); margin: 0; }
+@media (prefers-reduced-motion: reduce) { #k-lines.synced, #k-lines.synced p { transition: none; } }

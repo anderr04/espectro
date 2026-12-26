@@ -56,7 +56,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
   async function showCache(path, body) {
     if (path) await post(path, body);
     const s = await json('settings'), sel = $('#k-limit');
-    $('#k-used').textContent = `Guardado: ${s.used_mb} MB de`;
+    $('#k-used').textContent = `En disco ${s.used_mb} MB de`;
     if (![...sel.options].some(o => +o.value === s.limit_mb)) sel.add(new Option(s.limit_mb + ' MB', s.limit_mb));
     sel.value = s.limit_mb;
   }
@@ -125,7 +125,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
       late: 0,                               // cuánto va lo que se oye por detrás de currentTime
       async ready() {
         await Promise.all([once(el, 'canplay'), ctx.resume()]);
-        for (let i = 0; i < 60 && seen < 60; i++) await wait(50);
+        for (const t0 = performance.now(); seen < 60 && performance.now() - t0 < 1500;) await wait(20);
       },
       drop() { if (ctx.state === 'closed') return; el.pause(); el.removeAttribute('src'); el.load(); ctx.close(); clearInterval(timer); },
     };
@@ -272,9 +272,11 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
       if (alive()) show('Sin karaoke: ' + e.message);
     }
   }
+  const tell = id => document.dispatchEvent(new CustomEvent('karaoke', { detail: id }));    // la vista (lyrics.js)
   function setOn(x) {
     if (x === on || (x && !player.current())) return;
     on = x; btn.classList.toggle('on', on); box.hidden = !on;
+    tell(on ? player.current() : null);
     if (on) {
       showCache();
       run++;                                 // si aún se estaba apagando, que lo deje
@@ -290,7 +292,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
     run++;                                   // lo que estuviera a medias ya no vale
     if (mixer) { const m = mixer, v = m.el.volume; mixer = null; player.use(null); reset(normal); normal.volume = v; m.drop(); }
     if (!e.detail) setOn(false);
-    else if (on) prepare(e.detail, 2000);
+    else if (on) { tell(e.detail); prepare(e.detail, 2000); }
   });
   addEventListener('pagehide', () => { if (on) navigator.sendBeacon('/karaoke/cancel'); });
   addEventListener('keydown', e => {
@@ -309,5 +311,7 @@ const karaoke = typeof player === 'undefined' ? null : (() => {
   for (const x of [btn, ...box.querySelectorAll('button, input, select')]) { x.tabIndex = -1; x.addEventListener('pointerup', () => { if (x.id !== 'k-limit') setTimeout(() => x.blur()); }); }
   $('#k-limit').addEventListener('change', e => e.target.blur());
   setVoice(0);
-  return { setOn, setVoice, get mixer() { return mixer; }, get on() { return on; } };
+  // punto de la canción que se está oyendo ahora mismo
+  const at = () => mixer ? mixer.el.currentTime - (mixer.el.paused ? 0 : mixer.late) : normal.currentTime + (skew || 0);
+  return { setOn, setVoice, at, get mixer() { return mixer; }, get on() { return on; } };
 })();

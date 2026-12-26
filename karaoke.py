@@ -22,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 import hardware
+import lyrics
 import player
 
 SR = 44100
@@ -385,6 +386,7 @@ class Karaoke:
         self.lib, self.live, self.rest, self.target = library, live, rest, target
         self.after, self.relaunch = after, relaunch
         self.cache = Cache(folder or os.path.join(hardware.DATA, "karaoke"))
+        self.lyrics = lyrics.Lyrics(self.cache)
         self.lock = threading.RLock()
         self.job, self.thread, self.epoch, self.resting, self.swept = None, None, 0, False, False
         self.playing = None                        # huella de la canción que se está mezclando
@@ -592,9 +594,11 @@ class Karaoke:
                 songs = self.cache.songs()
                 return h.reply(json.dumps({"limit_mb": self.cache.limit >> 20, "songs": len(songs),
                                            "used_mb": round(sum(s for _, s, _ in songs) / 2**20)}).encode())
-            path = self.lib.path(song) if what == "audio" else None
+            path = self.lib.path(song) if what in ("audio", "lyrics") else None
             if path is None or not os.path.isfile(path):
                 return h.send_error(404)
+            if what == "lyrics":
+                return h.reply(json.dumps(self.lyrics.load(path)).encode())
             return player.send_file(h, self.cache.file(self.cache.key(path)))
         # las órdenes, solo desde nuestra propia ventana
         if h.headers.get("Origin") != origin:
@@ -612,6 +616,9 @@ class Karaoke:
             self.cache.trim(self.playing)
         elif what == "clear":
             self.cache.trim(self.playing, 0)
+            self.lyrics.clear(self.playing)
+        elif what == "lyrics" and self.lib.path(song):
+            return h.reply(json.dumps(self.lyrics.order(self.lib.path(song), json.loads(body))).encode())
         else:
             return h.send_error(404)
         return h.reply(b"{}")

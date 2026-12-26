@@ -7,7 +7,7 @@ const player = (() => {
   const normal = new Audio();                // directo a la salida, siempre
   let au = normal;                           // el que suena: karaoke.js pone el suyo mientras mezcla
   const el = $('#player'), list = $('#list'), seek = $('#seek'), vol = $('#vol');
-  let items = [], cur = null, order = [], shuffle = false, fails = 0, dragging = false, meta = 0;
+  let items = [], cur = null, order = [], shuffle = false, fails = 0, dragging = false, meta = 0, level = 1;
   const fmt = s => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '–:––';
   const active = () => cur !== null;
   const at = () => items.findIndex(i => i[0] === cur);
@@ -75,7 +75,7 @@ const player = (() => {
   }
   function setVolume(v, save = true) {
     v = Math.max(0, Math.min(1, v)); vol.value = v; fill(vol);
-    normal.volume = au.volume = v * v;       // más natural al oído
+    normal.volume = au.volume = level = v * v;   // más natural al oído
     if (save) send({ volume: v });
   }
   const skip = s => { if (active() && isFinite(au.duration)) au.currentTime = Math.max(0, Math.min(au.duration - 0.1, au.currentTime + s)); };
@@ -139,7 +139,7 @@ const player = (() => {
   }
   // El audio llega ya con el volumen aplicado: el dibujo lo compensa para que
   // se vea igual de vivo con la música baja.
-  const gain = () => active() && !au.paused && au.volume > 0 ? Math.min(12, 1 / au.volume) : 1;
+  const gain = () => active() && !au.paused && level > 0 ? Math.min(12, 1 / level) : 1;
   return { onPlaylist, key, gain, setVolume, normal, watch, use, current: () => cur, get au() { return au; },
     native: v => { $('#open').hidden = !v; } };
 })();
